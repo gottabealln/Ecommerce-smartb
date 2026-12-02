@@ -1,0 +1,953 @@
+:root {
+    /* Buymoon Brand Color System (Royal Cobalt Blue + Vibrant Tangerine Orange) */
+    --gv-blue: #003B95;
+    --gv-blue-deep: #002A6E;
+    --gv-indigo: #07193A;
+    --gv-bg: #F4F7FC;
+    --gv-surface: #FFFFFF;
+    --gv-pink: #FFE6CC;
+    --gv-lavender-soft: #E8F0FE;
+    --gv-muted: #5C6B8A;
+    --gv-border: #E1E8F5;
+
+    --gv-shadow-sm: 0 6px 20px rgba(0, 59, 149, 0.06);
+    --gv-shadow-md: 0 14px 36px rgba(0, 59, 149, 0.10);
+    --gv-shadow-blue: 0 10px 24px rgba(255, 122, 0, 0.28);
+
+    --gv-radius-xl: 24px;
+    --gv-radius-lg: 20px;
+    --gv-radius-md: 16px;
+}
+
+body {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--gv-bg);
+    background-image:
+        radial-gradient(circle at 18% 0%, rgba(0, 59, 149, 0.10) 0%, transparent 42%),
+        radial-gradient(circle at 86% 4%, rgba(255, 122, 0, 0.11) 0%, transparent 40%);
+    background-repeat: no-repeat;
+    color: var(--gv-indigo);
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: 5rem;
+}
+
+@media (min-width: 992px) {
+    body {
+        padding-bottom: 0;
+    }
+}
+
+h1, h2, h3, h4, h5 {
+    color: var(--gv-indigo);
+    letter-spacing: -0.025em;
+}
+
+.text-gv-blue {
+    color: var(--gv-blue) !important;
+}
+
+.text-gv-muted {
+    color: var(--gv-muted) !important;
+}
+
+/* Top Subdomain Platform Strip */
+.platform-strip {
+    background: var(--gv-indigo);
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 0.78rem;
+}
+
+.subdomain-chip {
+    background: rgba(91, 99, 255, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    padding: 0.16rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 500;
+}
+
+/* Header / Navbar */
+.gv-navbar {
+    background: rgba(244, 247, 252, 0.88);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid rgba(225, 232, 245, 0.9);
+}
+
+.vendor-mini-avatar {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #003B95 0%, #FF7A00 100%);
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.9rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 16px rgba(0, 59, 149, 0.22);
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+.vendor-mini-avatar img,
+.seller-hero-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.seller-banner-frame {
+    width: 100%;
+    height: 190px;
+    border-radius: 18px;
+    overflow: hidden;
+    background: var(--gv-bg);
+    box-shadow: var(--gv-shadow-sm);
+    margin-bottom: 1rem;
+    position: relative;
+}
+
+.seller-banner-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* GIVORA Pill Search Bar */
+.gv-search-bar {
+    position: relative;
+    max-width: 420px;
+    width: 100%;
+}
+
+.gv-search-bar .form-control {
+    background: var(--gv-surface);
+    border: 1px solid var(--gv-border);
+    border-radius: 999px;
+    padding: 0.62rem 2.8rem 0.62rem 2.8rem;
+    font-size: 0.88rem;
+    color: var(--gv-indigo);
+    box-shadow: var(--gv-shadow-sm);
+}
+
+.gv-search-bar .form-control::placeholder {
+    color: #9396B2;
+}
+
+.gv-search-bar .form-control:focus {
+    border-color: var(--gv-blue);
+    box-shadow: 0 0 0 4px rgba(91, 99, 255, 0.14);
+}
+
+.gv-search-bar .icon-left {
+    position: absolute;
+    left: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--gv-blue);
+    font-size: 1rem;
+    pointer-events: none;
+}
+
+.gv-search-bar .icon-right {
+    position: absolute;
+    right: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--gv-muted);
+    font-size: 0.95rem;
+    pointer-events: none;
+}
+
+/* Circular White Icon Button */
+.gv-icon-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--gv-surface);
+    border: 1px solid var(--gv-border);
+    color: var(--gv-blue);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--gv-shadow-sm);
+    transition: transform 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.gv-icon-btn:hover {
+    background: var(--gv-blue);
+    color: #fff;
+    border-color: var(--gv-blue);
+    transform: translateY(-1px);
+}
+
+/* Floating Frosted Pill Navbar & Exact Smartb Logo (Matching Login Page) */
+.smartb-store-pill-nav {
+    background: rgba(255, 255, 255, 0.9);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.96);
+    border-radius: 999px;
+    padding: 0.55rem 0.85rem 0.55rem 1.4rem;
+    box-shadow: 0 10px 28px rgba(0, 59, 149, 0.08);
+}
+
+.smartb-logo {
+    font-size: 1.45rem;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    color: #003B95;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
+}
+
+.smartb-logo .b-accent {
+    color: #FF7A00;
+}
+
+.gv-cart-count {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: #FF7A00;
+    color: #fff;
+    font-size: 0.7rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #fff;
+}
+
+/* Outlined Eyebrow Pill */
+.gv-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.28rem 0.85rem;
+    border-radius: 999px;
+    border: 1px solid rgba(91, 99, 255, 0.38);
+    background: rgba(255, 255, 255, 0.72);
+    color: var(--gv-blue);
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+/* ==========================================================================
+   BUSINESS HERO SECTION (Unified Card with Tucked-In Cover Photo)
+   ========================================================================== */
+.business-hero-card {
+    background: var(--gv-surface);
+    border: 1px solid var(--gv-border);
+    border-radius: var(--gv-radius-xl);
+    box-shadow: var(--gv-shadow-md);
+    overflow: hidden;
+}
+
+.business-cover-banner {
+    position: relative;
+    height: 230px;
+    border-radius: 0;
+    overflow: hidden;
+    background: linear-gradient(135deg, #003B95 0%, #0D56CC 60%, #FF7A00 100%);
+}
+
+.business-cover-banner img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.business-cover-banner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(7, 25, 58, 0.25) 0%, rgba(7, 25, 58, 0.04) 55%, rgba(7, 25, 58, 0.28) 100%);
+    pointer-events: none;
+}
+
+.cover-glass-pill {
+    position: relative;
+    z-index: 2;
+    background: rgba(7, 25, 58, 0.56);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: 999px;
+    padding: 0.34rem 0.88rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+.business-profile-body {
+    position: relative;
+    z-index: 3;
+    padding: 1.4rem 1.75rem 1.65rem;
+}
+
+.seller-hero-avatar {
+    width: 96px;
+    height: 96px;
+    margin-top: -3.6rem;
+    border-radius: 22px;
+    background: linear-gradient(135deg, #003B95 0%, #FF7A00 100%);
+    color: #fff;
+    font-weight: 700;
+    font-size: 1.85rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 5px solid #fff;
+    box-shadow: 0 10px 24px rgba(0, 59, 149, 0.2);
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+.seller-hero-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.business-info-tile {
+    background: var(--gv-bg);
+    border: 1px solid var(--gv-border);
+    border-radius: 14px;
+    padding: 0.68rem 0.92rem;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.68rem;
+    height: 100%;
+}
+
+.business-info-tile .info-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: #fff;
+    color: var(--gv-blue);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(0, 59, 149, 0.06);
+}
+
+.business-info-tile .info-label {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--gv-muted);
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.business-info-tile .info-value {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--gv-indigo);
+    word-break: break-word;
+}
+
+@media (max-width: 767.98px) {
+    .business-cover-banner {
+        height: 180px;
+    }
+    .business-profile-body {
+        padding: 1.15rem 1.25rem 1.35rem;
+    }
+    .seller-hero-avatar {
+        width: 78px;
+        height: 78px;
+        margin-top: -3.1rem;
+        font-size: 1.45rem;
+    }
+}
+
+.seller-verified-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    background: var(--gv-lavender-soft);
+    color: var(--gv-blue);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.25rem 0.7rem;
+    border-radius: 999px;
+}
+
+.seller-pink-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    background: var(--gv-pink);
+    color: var(--gv-indigo);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.25rem 0.75rem;
+    border-radius: 999px;
+}
+
+/* Vibrant Gradient Seller Metrics Card (Buymoon Royal Cobalt + Tangerine Glow) */
+.seller-highlight-panel {
+    background:
+        radial-gradient(circle at 90% 10%, rgba(255, 122, 0, 0.32) 0%, transparent 48%),
+        linear-gradient(145deg, #003B95 0%, #072259 100%);
+    color: #fff;
+    border-radius: var(--gv-radius-lg);
+    padding: 1.4rem;
+    box-shadow: 0 14px 32px rgba(0, 59, 149, 0.24);
+    position: relative;
+    overflow: hidden;
+}
+
+.seller-highlight-panel::after {
+    content: "";
+    position: absolute;
+    width: 180px;
+    height: 180px;
+    border-radius: 50%;
+    background: rgba(255, 221, 233, 0.18);
+    top: -70px;
+    right: -50px;
+    pointer-events: none;
+}
+
+.seller-metric-box {
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 14px;
+    padding: 0.75rem 0.85rem;
+    backdrop-filter: blur(6px);
+}
+
+.seller-metric-box .metric-val {
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.seller-metric-box .metric-lbl {
+    font-size: 0.72rem;
+    opacity: 0.86;
+}
+
+/* Buttons (Buymoon Orange Primary + Cobalt Dark Pill) */
+.btn-gv-primary {
+    background: linear-gradient(135deg, #FF7A00 0%, #E86200 100%);
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 0.88rem;
+    padding: 0.62rem 1.35rem;
+    box-shadow: 0 10px 22px rgba(255, 122, 0, 0.28);
+    transition: transform 0.18s ease, filter 0.18s ease;
+}
+
+.btn-gv-primary:hover {
+    filter: brightness(1.06);
+    color: #fff;
+    transform: translateY(-1px);
+}
+
+.btn-gv-dark {
+    background: var(--gv-indigo);
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 0.88rem;
+    padding: 0.62rem 1.35rem;
+    transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.btn-gv-dark:hover {
+    background: #23286E;
+    color: #fff;
+    transform: translateY(-1px);
+}
+
+.btn-gv-soft {
+    background: var(--gv-surface);
+    color: var(--gv-indigo);
+    border: 1px solid var(--gv-border);
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 0.88rem;
+    padding: 0.6rem 1.2rem;
+    box-shadow: var(--gv-shadow-sm);
+    transition: border-color 0.18s ease, color 0.18s ease;
+}
+
+.btn-gv-soft:hover {
+    border-color: var(--gv-blue);
+    color: var(--gv-blue);
+}
+
+/* Category Tiles Row (GIVORA White Rounded Squares) */
+.category-tile {
+    background: var(--gv-surface);
+    border: 1.5px solid transparent;
+    border-radius: var(--gv-radius-md);
+    padding: 0.85rem 1rem;
+    box-shadow: var(--gv-shadow-sm);
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    color: var(--gv-indigo);
+    font-weight: 600;
+    font-size: 0.86rem;
+    white-space: nowrap;
+}
+
+.category-tile .cat-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    background: var(--gv-bg);
+    color: var(--gv-blue);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    transition: all 0.18s ease;
+}
+
+.category-tile:hover {
+    border-color: rgba(91, 99, 255, 0.35);
+    transform: translateY(-2px);
+}
+
+.category-tile.active {
+    background: var(--gv-lavender-soft);
+    border-color: var(--gv-blue);
+    color: var(--gv-blue);
+}
+
+.category-tile.active .cat-icon {
+    background: var(--gv-blue);
+    color: #fff;
+}
+
+/* Product Cards (GIVORA White Floating Cards on #F5F4FF) */
+.gv-product-card {
+    background: var(--gv-surface);
+    border-radius: var(--gv-radius-lg);
+    padding: 0.85rem;
+    box-shadow: var(--gv-shadow-sm);
+    border: 1px solid rgba(232, 231, 245, 0.7);
+    transition: transform 0.22s ease, box-shadow 0.22s ease;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.gv-product-card:hover {
+    transform: translateY(-5px);
+    box-shadow: var(--gv-shadow-md);
+}
+
+.gv-product-thumb {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border-radius: 14px;
+    background: var(--gv-bg);
+    overflow: hidden;
+    margin-bottom: 0.85rem;
+}
+
+.gv-product-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.35s ease;
+}
+
+.gv-product-card:hover .gv-product-thumb img {
+    transform: scale(1.06);
+}
+
+.gv-badge {
+    position: absolute;
+    top: 0.65rem;
+    left: 0.65rem;
+    border-radius: 999px;
+    padding: 0.24rem 0.65rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+
+.gv-badge.badge-dark {
+    background: var(--gv-indigo);
+    color: #fff;
+}
+
+.gv-badge.badge-accent {
+    background: var(--gv-blue);
+    color: #fff;
+}
+
+.gv-badge.badge-sale {
+    background: #FF7A00;
+    color: #fff;
+}
+
+.gv-quick-view {
+    position: absolute;
+    bottom: 0.65rem;
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    background: rgba(255, 255, 255, 0.94);
+    color: var(--gv-indigo);
+    border: 1px solid var(--gv-border);
+    border-radius: 999px;
+    padding: 0.3rem 0.85rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    transition: all 0.2s ease;
+    box-shadow: var(--gv-shadow-sm);
+}
+
+.gv-product-card:hover .gv-quick-view,
+.gv-quick-view:focus {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+.gv-product-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--gv-indigo);
+    line-height: 1.35;
+    margin-bottom: 0.25rem;
+}
+
+.gv-price {
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--gv-blue);
+}
+
+.gv-price-old {
+    font-size: 0.8rem;
+    color: #9A9DB8;
+    text-decoration: line-through;
+}
+
+/* Circular Quick-Add Bag Button (GIVORA Card Footer) */
+.gv-add-circle {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: none;
+    background: var(--gv-lavender-soft);
+    color: var(--gv-blue);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    transition: all 0.18s ease;
+    flex-shrink: 0;
+}
+
+.gv-add-circle:hover {
+    background: var(--gv-blue);
+    color: #fff;
+    box-shadow: var(--gv-shadow-blue);
+}
+
+.gv-add-circle.added {
+    background: #10B981;
+    color: #fff;
+}
+
+/* Info / Policy Cards */
+.gv-policy-card {
+    background: linear-gradient(180deg, #E8F0FE 0%, #FFFFFF 42%);
+    border: 1px solid var(--gv-border);
+    border-radius: var(--gv-radius-lg);
+    padding: 1.35rem;
+    height: 100%;
+}
+
+/* Cart Drawer (GIVORA Soft Lavender Backdrop + White Item Cards) */
+.gv-offcanvas {
+    background: var(--gv-bg);
+}
+
+.gv-cart-item {
+    background: var(--gv-surface);
+    border-radius: var(--gv-radius-md);
+    padding: 0.75rem;
+    box-shadow: var(--gv-shadow-sm);
+    border: 1px solid var(--gv-border);
+}
+
+.gv-qty-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: var(--gv-bg);
+    border-radius: 999px;
+    padding: 0.2rem 0.35rem;
+}
+
+.gv-qty-pill button {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: none;
+    background: #fff;
+    color: var(--gv-indigo);
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 1px 3px rgba(23, 27, 82, 0.08);
+}
+
+/* Mobile Floating Pill Dock (Signature GIVORA Pattern) */
+.gv-mobile-dock {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1030;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.gv-dock-pill {
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--gv-border);
+    border-radius: 999px;
+    padding: 0.45rem 1.15rem;
+    box-shadow: 0 12px 30px rgba(23, 27, 82, 0.12);
+    display: flex;
+    align-items: center;
+    gap: 1.35rem;
+}
+
+.gv-dock-link {
+    text-decoration: none;
+    color: var(--gv-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.15;
+}
+
+.gv-dock-link i {
+    font-size: 1.1rem;
+    margin-bottom: 2px;
+}
+
+.gv-dock-link.active,
+.gv-dock-link:hover {
+    color: var(--gv-blue);
+}
+
+.gv-dock-fab {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: var(--gv-blue);
+    color: #fff;
+    border: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    box-shadow: var(--gv-shadow-blue);
+}
+
+/* Footer */
+.gv-footer {
+    background: var(--gv-surface);
+    border-top: 1px solid var(--gv-border);
+    color: var(--gv-muted);
+    font-size: 0.86rem;
+}
+
+/* Sales-Focused Spotlight & Product Add Pill */
+.sales-spotlight-box {
+    background:
+        radial-gradient(circle at 92% 10%, rgba(255, 122, 0, 0.16) 0%, transparent 50%),
+        linear-gradient(135deg, #F5F9FF 0%, #FFF7EE 100%);
+    border: 1.5px solid #FFE0BE;
+    border-radius: 20px;
+    padding: 1.25rem;
+}
+
+.save-tag {
+    display: inline-block;
+    background: #FFF0E0;
+    color: #D95800;
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+}
+
+.btn-add-pill {
+    border: none;
+    border-radius: 999px;
+    background: #003B95;
+    color: #fff;
+    font-weight: 600;
+    font-size: 0.8rem;
+    padding: 0.44rem 0.9rem;
+    display: inline-flex;
+    align-items: center;
+    transition: all 0.18s ease;
+    flex-shrink: 0;
+}
+
+.btn-add-pill:hover {
+    background: #FF7A00;
+    color: #fff;
+    box-shadow: 0 8px 18px rgba(255, 122, 0, 0.28);
+    transform: translateY(-1px);
+}
+
+.btn-add-pill.added {
+    background: #10B981;
+    color: #fff;
+}
+
+/* ==========================================================================
+   CLEAN EDGE-TO-EDGE STORE HEADER (Crisp Geometry, No Stacked Pills)
+   ========================================================================== */
+.store-top-header {
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--gv-border);
+    z-index: 1030;
+}
+
+.store-brand-mark {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #003B95 0%, #FF7A00 100%);
+    color: #fff;
+    font-weight: 800;
+    font-size: 0.82rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.store-brand-mark img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.store-brand-name {
+    font-size: 1.12rem;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: #003B95;
+}
+
+.store-search-box {
+    position: relative;
+    max-width: 440px;
+    width: 100%;
+}
+
+.store-search-box .search-icon {
+    position: absolute;
+    left: 0.9rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--gv-muted);
+    font-size: 0.9rem;
+    pointer-events: none;
+}
+
+.store-search-box .form-control {
+    background: #F4F7FC;
+    border: 1px solid var(--gv-border);
+    border-radius: 10px;
+    padding: 0.56rem 0.95rem 0.56rem 2.45rem;
+    font-size: 0.88rem;
+    color: var(--gv-indigo);
+}
+
+.store-search-box .form-control:focus {
+    background: #fff;
+    border-color: #003B95;
+    box-shadow: 0 0 0 3px rgba(0, 59, 149, 0.1);
+}
+
+.store-nav-link {
+    color: var(--gv-indigo);
+    text-decoration: none;
+    font-size: 0.88rem;
+    font-weight: 600;
+    padding: 0.45rem 0.8rem;
+    border-radius: 8px;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.store-nav-link:hover {
+    background: #F4F7FC;
+    color: #003B95;
+}
+
+.store-cart-btn {
+    background: #F4F7FC;
+    border: 1px solid var(--gv-border);
+    border-radius: 10px;
+    color: #003B95;
+    font-weight: 700;
+    font-size: 0.86rem;
+    padding: 0.5rem 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    transition: all 0.16s ease;
+}
+
+.store-cart-btn:hover {
+    background: #003B95;
+    border-color: #003B95;
+    color: #fff;
+}
+
+.store-cart-badge {
+    margin-left: 0.45rem;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 0.35rem;
+    border-radius: 6px;
+    background: #FF7A00;
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
