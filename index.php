@@ -2,11 +2,8 @@
 require_once __DIR__ . '/includes/db.php';
 require_once __DIR__ . '/includes/theme_helper.php';
 
-// If accessed on root (e.g. localhost/smartb/) with no ?store= and no vendor subdomain, go to Login / Landing page
-$hostOnly = preg_replace('/:\d+$/', '', strtolower($_SERVER['HTTP_HOST'] ?? ''));
-$hostParts = explode('.', $hostOnly);
-$hasSubdomain = count($hostParts) >= 3 && $hostParts[0] !== 'www';
-if (empty($_GET['store']) && !$hasSubdomain) {
+// If accessed on root (e.g. localhost/smartb/ or ecommerce-smartb.onrender.com) with no ?store= and no custom vendor subdomain, go to Login / Landing page
+if (empty($_GET['store']) && detectVendorSubdomain() === null) {
     header('Location: login.php');
     exit;
 }
