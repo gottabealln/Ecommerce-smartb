@@ -152,13 +152,37 @@
         btn.addEventListener('click', () => {
             addToCart(Number(btn.dataset.id), 1);
             const original = btn.innerHTML;
-            btn.innerHTML = '<i class="bi bi-check2"></i>';
+            btn.innerHTML = '<i class="bi bi-check2"></i><span>Added</span>';
             btn.classList.add('added');
             setTimeout(() => {
                 btn.innerHTML = original;
                 btn.classList.remove('added');
-            }, 850);
+            }, 900);
         });
+    });
+
+    // Express Buy Now Modal
+    const bnModalEl = document.getElementById('buyNowModal');
+    const bnModal = bnModalEl ? new bootstrap.Modal(bnModalEl) : null;
+    let bnProduct = null;
+
+    document.querySelectorAll('.buy-now-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const p = products.find((item) => item.id === Number(btn.dataset.id));
+            if (!p || !bnModal) return;
+            bnProduct = p;
+            document.getElementById('bnImage').src = p.image;
+            document.getElementById('bnTitle').textContent = p.name;
+            document.getElementById('bnPrice').textContent = formatPrice(p.price);
+            bnModal.show();
+        });
+    });
+
+    document.getElementById('buyNowForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        bnModal?.hide();
+        alert(`Order placed for "${bnProduct?.name || 'item'}" (${formatPrice(bnProduct?.price || 0)})! Thank you for shopping with us.`);
+        e.target.reset();
     });
 
     // Quick View Modal

@@ -1,22 +1,123 @@
 <?php
 require_once __DIR__ . '/includes/db.php';
+require_once __DIR__ . '/includes/theme_helper.php';
 
-$pdo = getDB();
-$vendor = resolveVendor($pdo);
-
-if (!$vendor) {
-    http_response_code(404);
-    echo 'No vendor store configured yet. Please open <a href="admin/">Admin Panel</a>.';
+// If accessed on root (e.g. localhost/smartb/) with no ?store= and no vendor subdomain, go to Login / Landing page
+$hostOnly = preg_replace('/:\d+$/', '', strtolower($_SERVER['HTTP_HOST'] ?? ''));
+$hostParts = explode('.', $hostOnly);
+$hasSubdomain = count($hostParts) >= 3 && $hostParts[0] !== 'www';
+if (empty($_GET['store']) && !$hasSubdomain) {
+    header('Location: login.php');
     exit;
 }
 
-$prodStmt = $pdo->prepare('
-    SELECT * FROM products
-    WHERE vendor_id = ? AND is_active = 1
-    ORDER BY id DESC
-');
-$prodStmt->execute([(int)$vendor['id']]);
-$products = $prodStmt->fetchAll();
+$pdo = getDB();
+$isDemoPreview = (($_GET['preview'] ?? '') === 'demo' && !empty($_SESSION['demo_store']));
+
+if ($isDemoPreview) {
+    $ds = $_SESSION['demo_store'];
+    $vendor = [
+        'id'               => 0,
+        'subdomain'        => $ds['subdomain'],
+        'name'             => $ds['name'],
+        'business_type'    => $ds['business_type'],
+        'tagline'          => $ds['tagline'],
+        'bio'              => $ds['bio'],
+        'logo_path'        => $ds['logo_path'],
+        'banner_path'      => $ds['banner_path'],
+        'logo_initials'    => makeInitials($ds['name']),
+        'theme_primary'    => $ds['theme_primary'],
+        'theme_accent'     => $ds['theme_accent'],
+        'verified'         => 1,
+        'rating'           => 5.0,
+        'reviews_count'    => 18,
+        'orders_fulfilled' => 'New',
+        'location'         => $ds['location'],
+        'response_time'    => 'Replies within 1 hr',
+        'shipping_note'    => 'Free shipping over ₹999',
+        'return_policy'    => '7-day easy returns',
+        'contact_email'    => 'hello@' . $ds['subdomain'] . '.smartb.com',
+        'created_at'       => date('Y-m-d H:i:s'),
+    ];
+
+    $products = [];
+    foreach ($ds['products'] as $i => $dp) {
+        $real  = (float)($dp['real'] ?? 499);
+        $offer = !empty($dp['offer']) && (float)$dp['offer'] < $real ? (float)$dp['offer'] : null;
+        $products[] = [
+            'id'             => 9000 + $i,
+            'vendor_id'      => 0,
+            'name'           => (string)($dp['name'] ?? 'Sample Product'),
+            'category'       => 'Featured',
+            'price'          => $offer ?? $real,
+            'original_price' => $offer ? $real : null,
+            'stock'          => 15,
+            'rating'         => 5.0,
+            'reviews'        => 12,
+            'badge'          => $offer ? '-' . round((($real - $offer) / $real) * 100) . '%' : 'New',
+            'badge_type'     => $offer ? 'sale' : 'accent',
+            'image_path'     => (string)($dp['img'] ?? ''),
+            'description'    => 'Preview product from ' . $ds['name'] . '.',
+            'is_active'      => 1,
+        ];
+    }
+
+    $vendorReviews = [];
+    $storeFlash = null;
+    $token = csrf_token();
+} else {
+    $vendor = resolveVendor($pdo);
+
+    if (!$vendor) {
+        http_response_code(404);
+        echo 'No vendor store configured yet. Please open <a href="admin/">Admin Panel</a>.';
+        exit;
+    }
+
+    // Handle Seller / Store Review Submission
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_vendor_review') {
+        if (verify_csrf($_POST['csrf_token'] ?? null)) {
+            $reviewerName = trim($_POST['reviewer_name'] ?? '');
+            $rating       = max(1, min(5, (int)($_POST['rating'] ?? 5)));
+            $comment      = trim($_POST['comment'] ?? '');
+
+            if ($reviewerName !== '' && $comment !== '') {
+                $ins = $pdo->prepare('INSERT INTO vendor_reviews (vendor_id, reviewer_name, rating, comment) VALUES (?, ?, ?, ?)');
+                $ins->execute([(int)$vendor['id'], $reviewerName, $rating, $comment]);
+
+                $agg = $pdo->prepare('SELECT AVG(rating) AS avg_r, COUNT(*) AS cnt FROM vendor_reviews WHERE vendor_id = ?');
+                $agg->execute([(int)$vendor['id']]);
+                $stats = $agg->fetch();
+                if ($stats && (int)$stats['cnt'] > 0) {
+                    $upd = $pdo->prepare('UPDATE vendors SET rating = ?, reviews_count = ? WHERE id = ?');
+                    $upd->execute([round((float)$stats['avg_r'], 1), (int)$stats['cnt'], (int)$vendor['id']]);
+                }
+
+                $_SESSION['store_flash'] = ['type' => 'success', 'msg' => 'Thank you for reviewing ' . $vendor['name'] . '!'];
+            } else {
+                $_SESSION['store_flash'] = ['type' => 'danger', 'msg' => 'Please enter your name and review comment.'];
+            }
+        }
+        header('Location: index.php?store=' . urlencode($vendor['subdomain']) . '#seller-reviews');
+        exit;
+    }
+
+    $vRevStmt = $pdo->prepare('SELECT * FROM vendor_reviews WHERE vendor_id = ? ORDER BY id DESC');
+    $vRevStmt->execute([(int)$vendor['id']]);
+    $vendorReviews = $vRevStmt->fetchAll();
+
+    $storeFlash = $_SESSION['store_flash'] ?? null;
+    unset($_SESSION['store_flash']);
+    $token = csrf_token();
+
+    $prodStmt = $pdo->prepare('
+        SELECT * FROM products
+        WHERE vendor_id = ? AND is_active = 1
+        ORDER BY id DESC
+    ');
+    $prodStmt->execute([(int)$vendor['id']]);
+    $products = $prodStmt->fetchAll();
+}
 
 // Build dynamic categories list from active products
 $categories = ['All'];
@@ -80,6 +181,10 @@ $productsJson = array_map(static function (array $p): array {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= h($vendor['name']) ?> — SmartB Storefront</title>
+    <link rel="manifest" href="manifest.php?store=<?= urlencode($vendor['subdomain']) ?>">
+    <meta name="theme-color" content="<?= h($vendor['theme_primary'] ?? '#003B95') ?>">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
 
     <!-- Plus Jakarta Sans + Inter Fonts (Matching Login Page) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -92,8 +197,29 @@ $productsJson = array_map(static function (array $p): array {
 
     <!-- Storefront Theme -->
     <link href="assets/css/storefront.css" rel="stylesheet">
+    <?= renderVendorThemeStyle($vendor) ?>
 </head>
 <body>
+
+    <?php if ($isDemoPreview): ?>
+        <!-- Free Demo Preview Action Bar -> Redirects to Pricing to Publish -->
+        <div class="py-2 px-3" style="background:var(--gv-indigo);color:#fff;">
+            <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+                <div>
+                    <span class="badge rounded-pill me-2" style="background:var(--gv-accent);color:#fff;">Demo Preview</span>
+                    <span>Viewing <strong><?= h($subdomainDisplay) ?></strong></span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <a href="demo-builder.php" class="btn btn-sm btn-outline-light rounded-pill px-3">
+                        <i class="bi bi-pencil me-1"></i>Edit Demo
+                    </a>
+                    <a href="pricing.php?store=<?= urlencode($vendor['name']) ?>&slug=<?= urlencode($vendor['subdomain']) ?>" class="btn btn-sm btn-gv-primary px-3">
+                        Publish Store Live <i class="bi bi-arrow-right ms-1"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
 
     <!-- Clean Edge-to-Edge Sticky Store Header -->
     <nav class="store-top-header sticky-top">
@@ -117,11 +243,14 @@ $productsJson = array_map(static function (array $p): array {
                     <input type="search" id="storeSearch" class="form-control" placeholder="Search products in <?= h($vendor['name']) ?>...">
                 </div>
 
-                <!-- Right: Nav Link + Crisp Cart Button -->
+                <!-- Right: Nav Link + Install App + Crisp Cart Button -->
                 <div class="d-flex align-items-center gap-2 flex-shrink-0">
                     <a href="#products" class="store-nav-link d-none d-lg-inline-flex align-items-center gap-1">
                         Products
                     </a>
+                    <button type="button" class="store-nav-link border-0 bg-transparent d-inline-flex align-items-center gap-1" data-pwa-install title="Install Store App" aria-label="Install Store App">
+                        <i class="bi bi-download"></i><span class="d-none d-md-inline">Install App</span>
+                    </button>
                     <button class="store-cart-btn position-relative" data-bs-toggle="offcanvas" data-bs-target="#cartDrawer" aria-label="Open Cart">
                         <i class="bi bi-bag-fill"></i>
                         <span class="d-none d-sm-inline ms-1">Cart</span>
@@ -152,9 +281,6 @@ $productsJson = array_map(static function (array $p): array {
                     <div class="position-absolute top-0 start-0 end-0 p-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <span class="cover-glass-pill">
                             <i class="bi bi-shop-window me-1 text-warning"></i><?= h($vendor['business_type'] ?: 'Online Store') ?>
-                        </span>
-                        <span class="cover-glass-pill">
-                            <i class="bi bi-globe2 me-1"></i><?= h($subdomainDisplay) ?>
                         </span>
                     </div>
                 </div>
@@ -293,26 +419,33 @@ $productsJson = array_map(static function (array $p): array {
                                         </a>
                                     </h3>
 
-                                    <div class="mt-auto pt-2 d-flex justify-content-between align-items-center gap-2">
-                                        <div>
-                                            <div class="gv-price"><?= formatINR((float)$p['price']) ?></div>
+                                    <div class="mt-auto pt-2">
+                                        <div class="d-flex flex-wrap align-items-baseline gap-1">
+                                            <span class="gv-price"><?= formatINR((float)$p['price']) ?></span>
                                             <?php if ($p['original_price'] !== null && (float)$p['original_price'] > (float)$p['price']): ?>
                                                 <?php
                                                 $saveAmt = (float)$p['original_price'] - (float)$p['price'];
                                                 $savePct = (int)round(($saveAmt / (float)$p['original_price']) * 100);
                                                 ?>
-                                                <div class="d-flex flex-wrap align-items-center gap-1">
-                                                    <span class="gv-price-old"><?= formatINR((float)$p['original_price']) ?></span>
-                                                    <span class="save-tag"><?= $savePct ?>% OFF</span>
-                                                </div>
+                                                <span class="gv-price-old"><?= formatINR((float)$p['original_price']) ?></span>
+                                                <span class="save-tag"><?= $savePct ?>% OFF</span>
                                             <?php endif; ?>
                                         </div>
-                                        <button type="button"
-                                                class="btn-add-pill add-to-cart-btn"
-                                                data-id="<?= (int)$p['id'] ?>"
-                                                aria-label="Add <?= h($p['name']) ?> to cart">
-                                            <i class="bi bi-bag-plus-fill me-1"></i>Add
-                                        </button>
+
+                                        <div class="card-actions-row">
+                                            <button type="button"
+                                                    class="btn-card-cart add-to-cart-btn"
+                                                    data-id="<?= (int)$p['id'] ?>"
+                                                    aria-label="Add <?= h($p['name']) ?> to cart">
+                                                <i class="bi bi-bag-plus"></i><span>Add to Cart</span>
+                                            </button>
+                                            <button type="button"
+                                                    class="btn-card-buy buy-now-btn"
+                                                    data-id="<?= (int)$p['id'] ?>"
+                                                    aria-label="Buy <?= h($p['name']) ?> now">
+                                                <i class="bi bi-lightning-charge-fill"></i><span>Buy Now</span>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </article>
@@ -333,7 +466,7 @@ $productsJson = array_map(static function (array $p): array {
                 <div class="sales-spotlight-box p-4 d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
                     <div>
                         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                            <span class="badge rounded-pill px-3 py-1 fw-bold" style="background:#FF7A00;color:#fff;font-size:0.74rem;">
+                            <span class="badge rounded-pill px-3 py-1 fw-bold" style="background:var(--gv-accent);color:#fff;font-size:0.74rem;">
                                 <i class="bi bi-fire me-1"></i><?= $saleCount > 0 ? $saleCount . ' Deals Live' : 'Storefront Open' ?>
                             </span>
                             <span class="small fw-semibold" style="color:var(--gv-blue);">
@@ -342,9 +475,9 @@ $productsJson = array_map(static function (array $p): array {
                         </div>
                         <h3 class="h4 fw-bold mb-1" style="color: var(--gv-indigo);">
                             <?php if ($maxDiscountPct > 0): ?>
-                                Save up to <span style="color:#FF7A00;"><?= $maxDiscountPct ?>% OFF</span> on featured items
+                                Save up to <span style="color:var(--gv-accent);"><?= $maxDiscountPct ?>% OFF</span> on featured items
                             <?php else: ?>
-                                Shop New <span style="color:#FF7A00;">Arrivals</span> from <?= h($vendor['name']) ?>
+                                Shop New <span style="color:var(--gv-accent);">Arrivals</span> from <?= h($vendor['name']) ?>
                             <?php endif; ?>
                         </h3>
                         <p class="small text-gv-muted mb-0">
@@ -429,6 +562,101 @@ $productsJson = array_map(static function (array $p): array {
                                     <p class="small text-gv-muted mb-0"><?= h($vendor['response_time']) ?> — reach out anytime.</p>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <!-- SELLER / STORE REVIEWS SECTION -->
+            <section id="seller-reviews" class="mt-4 pt-2">
+                <?php if ($storeFlash): ?>
+                    <div class="alert alert-<?= h($storeFlash['type']) ?> alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4" role="alert">
+                        <i class="bi <?= $storeFlash['type'] === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' ?> me-2"></i>
+                        <?= h($storeFlash['msg']) ?>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                <?php endif; ?>
+
+                <div class="row g-4">
+                    <!-- Left: Review This Seller Form -->
+                    <div class="col-lg-5">
+                        <div class="review-panel h-100">
+                            <h3 class="h5 fw-bold mb-1">Review <span class="text-gv-blue"><?= h($vendor['name']) ?></span></h3>
+                            <p class="small text-gv-muted mb-3">Share your overall shopping &amp; delivery experience with this seller.</p>
+
+                            <form method="POST">
+                                <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                                <input type="hidden" name="action" value="add_vendor_review">
+
+                                <div class="mb-2">
+                                    <label class="form-label small fw-semibold mb-1 d-block">Rate Seller</label>
+                                    <div class="star-picker">
+                                        <?php for ($i = 5; $i >= 1; $i--): ?>
+                                            <input type="radio" name="rating" id="vStar<?= $i ?>" value="<?= $i ?>" <?= $i === 5 ? 'checked' : '' ?>>
+                                            <label for="vStar<?= $i ?>" title="<?= $i ?> stars"><i class="bi bi-star-fill"></i></label>
+                                        <?php endfor; ?>
+                                    </div>
+                                </div>
+
+                                <div class="mb-2">
+                                    <label class="form-label small fw-semibold mb-1">Your Name</label>
+                                    <input type="text" name="reviewer_name" class="form-control form-control-sm rounded-3" required placeholder="e.g. Sneha Verma">
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label small fw-semibold mb-1">Your Feedback</label>
+                                    <textarea name="comment" rows="3" class="form-control form-control-sm rounded-3" required placeholder="How was the service, packaging, and delivery?"></textarea>
+                                </div>
+
+                                <button type="submit" class="btn btn-gv-primary w-100 btn-sm py-2">
+                                    <i class="bi bi-star-fill me-1"></i>Post Seller Review
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Right: Customer Reviews for Seller -->
+                    <div class="col-lg-7">
+                        <div class="review-panel h-100">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h3 class="h6 fw-bold mb-0">What Buyers Say About This Store (<?= count($vendorReviews) ?>)</h3>
+                                <span class="badge rounded-pill" style="background:#FFF0E0;color:#D95800;">
+                                    <i class="bi bi-star-fill me-1"></i><?= number_format((float)$vendor['rating'], 1) ?> / 5.0
+                                </span>
+                            </div>
+
+                            <?php if (empty($vendorReviews)): ?>
+                                <div class="text-center py-5 text-gv-muted">
+                                    <i class="bi bi-chat-heart fs-1 opacity-50 d-block mb-2"></i>
+                                    <p class="fw-semibold mb-1">No seller reviews yet</p>
+                                    <small>Be the first to review <?= h($vendor['name']) ?>!</small>
+                                </div>
+                            <?php else: ?>
+                                <div class="d-flex flex-column gap-3">
+                                    <?php foreach ($vendorReviews as $vr): ?>
+                                        <div class="review-card">
+                                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <span class="review-avatar"><?= h(makeInitials($vr['reviewer_name'])) ?></span>
+                                                    <div>
+                                                        <div class="fw-bold small"><?= h($vr['reviewer_name']) ?></div>
+                                                        <div class="text-gv-muted" style="font-size:0.72rem;">
+                                                            <?= date('M j, Y', strtotime($vr['created_at'])) ?>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <span class="small" style="color:#FF7A00;">
+                                                    <?php for ($s = 1; $s <= 5; $s++): ?>
+                                                        <i class="bi <?= $s <= (int)$vr['rating'] ? 'bi-star-fill' : 'bi-star' ?>"></i>
+                                                    <?php endfor; ?>
+                                                </span>
+                                            </div>
+                                            <p class="small text-gv-muted mb-0" style="line-height:1.55;">
+                                                <?= nl2br(h($vr['comment'])) ?>
+                                            </p>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
@@ -531,6 +759,55 @@ $productsJson = array_map(static function (array $p): array {
         </div>
     </div>
 
+    <!-- Express Buy Now Modal -->
+    <div class="modal fade" id="buyNowModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0" style="border-radius: 22px;">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-lightning-charge-fill me-1" style="color:#FF7A00;"></i>Express Checkout
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex align-items-center gap-3 p-2 rounded-3 mb-3" style="background:#F4F7FC;border:1px solid var(--gv-border);">
+                        <img id="bnImage" src="" alt="" class="rounded-3 object-fit-cover" style="width:62px;height:62px;">
+                        <div class="flex-grow-1 min-w-0">
+                            <div id="bnTitle" class="fw-bold small text-truncate"></div>
+                            <div id="bnPrice" class="fw-bold text-gv-blue"></div>
+                        </div>
+                    </div>
+                    <form id="buyNowForm">
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">Full Name</label>
+                                <input type="text" class="form-control form-control-sm rounded-3" required placeholder="Your name">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">Phone Number</label>
+                                <input type="tel" class="form-control form-control-sm rounded-3" required placeholder="+91 98765 43210">
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold mb-1">Delivery Address</label>
+                            <textarea class="form-control form-control-sm rounded-3" rows="2" required placeholder="House/Flat, Street, City, Pincode"></textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold mb-1">Payment Method</label>
+                            <select class="form-select form-select-sm rounded-3">
+                                <option value="cod">Cash on Delivery (COD)</option>
+                                <option value="upi">UPI / GPay / PhonePe</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-gv-primary w-100 py-2">
+                            Confirm Order <i class="bi bi-check2-circle ms-1"></i>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Cart Offcanvas Drawer -->
     <div class="offcanvas offcanvas-end gv-offcanvas" tabindex="-1" id="cartDrawer" aria-labelledby="cartDrawerLabel">
         <div class="offcanvas-header bg-white border-bottom">
@@ -560,5 +837,6 @@ $productsJson = array_map(static function (array $p): array {
     </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="assets/js/storefront.js"></script>
+    <script src="assets/js/pwa-install.js"></script>
 </body>
 </html>

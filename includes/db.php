@@ -96,7 +96,7 @@ function assetUrl(?string $path, string $prefix = ''): string {
     if (!$path) {
         return '';
     }
-    if (preg_match('#^https?://#i', $path)) {
+    if (preg_match('#^(https?://|data:image/)#i', $path)) {
         return $path;
     }
     return $prefix . ltrim($path, '/');

@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS `vendors` (
     `logo_path` VARCHAR(255) NULL,
     `banner_path` VARCHAR(255) NULL,
     `logo_initials` VARCHAR(4) NOT NULL DEFAULT 'SB',
+    `theme_primary` VARCHAR(7) NOT NULL DEFAULT '#003B95',
+    `theme_accent` VARCHAR(7) NOT NULL DEFAULT '#FF7A00',
     `verified` TINYINT(1) NOT NULL DEFAULT 1,
     `rating` DECIMAL(2,1) NOT NULL DEFAULT 4.9,
     `reviews_count` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -62,4 +64,24 @@ CREATE TABLE IF NOT EXISTS `product_media` (
     `sort_order` INT UNSIGNED NOT NULL DEFAULT 0,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT `fk_media_product` FOREIGN KEY (`product_id`) REFERENCES `products`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `product_reviews` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `product_id` INT UNSIGNED NOT NULL,
+    `reviewer_name` VARCHAR(120) NOT NULL,
+    `rating` TINYINT UNSIGNED NOT NULL,
+    `comment` TEXT NOT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_review_product` FOREIGN KEY (`product_id`) REFERENCES `products`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `vendor_reviews` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `vendor_id` INT UNSIGNED NOT NULL,
+    `reviewer_name` VARCHAR(120) NOT NULL,
+    `rating` TINYINT UNSIGNED NOT NULL,
+    `comment` TEXT NOT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_review_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

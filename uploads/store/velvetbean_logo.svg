@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14532D"/>
+      <stop offset="100%" stop-color="#166534"/>
+    </linearGradient>
+  </defs>
+  <rect width="200" height="200" rx="44" fill="url(#bg)"/>
+  <circle cx="100" cy="96" r="52" fill="none" stroke="#D97706" stroke-width="8"/>
+  <path d="M74 98 C74 74, 126 74, 126 98 C126 124, 74 124, 74 98 Z" fill="#D97706"/>
+  <path d="M100 78 C92 92, 108 106, 100 120" fill="none" stroke="#14532D" stroke-width="6" stroke-linecap="round"/>
+  <text x="100" y="172" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="800" font-size="22" fill="#FEF3C7" letter-spacing="2">VELVET</text>
+</svg>

@@ -1,6 +1,7 @@
 <?php
 require_once dirname(__DIR__) . '/includes/db.php';
 require_once dirname(__DIR__) . '/includes/upload_helper.php';
+require_once dirname(__DIR__) . '/includes/theme_helper.php';
 
 $pdo = getDB();
 
@@ -61,6 +62,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
         $phone         = trim($_POST['phone'] ?? '');
         $whatsapp      = trim($_POST['whatsapp'] ?? '');
         $instagram     = trim($_POST['instagram'] ?? '');
+        $themePrimary  = sanitizeHexColor($_POST['theme_primary'] ?? $vendor['theme_primary'] ?? '#003B95', '#003B95');
+        $themeAccent   = sanitizeHexColor($_POST['theme_accent'] ?? $vendor['theme_accent'] ?? '#FF7A00', '#FF7A00');
 
         if ($name === '' || $subdomain === '') {
             setFlash('danger', 'Business name and subdomain are required.');
@@ -112,6 +115,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                     logo_path = :logo_path,
                     banner_path = :banner_path,
                     logo_initials = :logo_initials,
+                    theme_primary = :theme_primary,
+                    theme_accent = :theme_accent,
                     location = :location,
                     address = :address,
                     response_time = :response_time,
@@ -133,6 +138,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                 ':logo_path'      => $logoPath,
                 ':banner_path'    => $bannerPath,
                 ':logo_initials'  => makeInitials($name),
+                ':theme_primary'  => $themePrimary,
+                ':theme_accent'   => $themeAccent,
                 ':location'       => $location,
                 ':address'        => $address,
                 ':response_time'  => $responseTime,
@@ -358,6 +365,10 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Store Studio — <?= h($vendor['name'] ?? 'SmartB') ?></title>
+    <link rel="manifest" href="../manifest.php">
+    <meta name="theme-color" content="#003B95">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="apple-touch-icon" href="../assets/icons/icon-192.png">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -406,6 +417,9 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                    class="btn btn-gv-soft btn-sm">
                     <i class="bi bi-box-arrow-up-right me-1"></i>Live Store
                 </a>
+                <button type="button" class="btn btn-gv-soft btn-sm d-none d-sm-inline-flex align-items-center gap-1" data-pwa-install title="Install Seller App">
+                    <i class="bi bi-download"></i>Install App
+                </button>
                 <a href="../logout.php"
                    class="btn btn-gv-soft btn-sm text-danger"
                    title="Log out">
@@ -518,6 +532,24 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                             <div class="col-lg-5">
                                 <div class="p-3 rounded-4" style="background:var(--gv-bg);border:1px solid var(--gv-border);">
                                     <div class="fw-bold small mb-3">Contact, Subdomain &amp; Policies</div>
+
+                                    <div class="mb-3">
+                                        <label class="studio-label"><i class="bi bi-palette-fill"></i>Store Theme Colors (Auto-Matched to Logo)</label>
+                                        <div class="d-flex flex-wrap align-items-center gap-2">
+                                            <label class="d-flex align-items-center gap-2 bg-white border rounded-3 px-2 py-1 small fw-semibold mb-0" style="cursor:pointer;">
+                                                <input type="color" name="theme_primary" id="themePrimaryInput" value="<?= h($vendor['theme_primary'] ?? '#003B95') ?>" class="border-0 p-0 bg-transparent" style="width:26px;height:26px;cursor:pointer;">
+                                                <span>Primary</span>
+                                            </label>
+                                            <label class="d-flex align-items-center gap-2 bg-white border rounded-3 px-2 py-1 small fw-semibold mb-0" style="cursor:pointer;">
+                                                <input type="color" name="theme_accent" id="themeAccentInput" value="<?= h($vendor['theme_accent'] ?? '#FF7A00') ?>" class="border-0 p-0 bg-transparent" style="width:26px;height:26px;cursor:pointer;">
+                                                <span>Accent</span>
+                                            </label>
+                                            <button type="button" id="extractLogoColorsBtn" class="btn btn-sm btn-outline-primary rounded-pill px-3" title="Detect colors from your logo">
+                                                <i class="bi bi-eyedropper me-1"></i>Match Logo
+                                            </button>
+                                        </div>
+                                        <div id="themeExtractHint" class="text-muted mt-1" style="font-size:0.72rem;">Uploading a logo automatically updates your storefront colors!</div>
+                                    </div>
 
                                     <div class="mb-3">
                                         <label class="studio-label"><i class="bi bi-globe2"></i>Store Subdomain</label>
@@ -788,6 +820,7 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="../assets/js/pwa-install.js" data-sw="../sw.js"></script>
     <script>
         // 1. Visual Business Profile Photo Pickers + Unsaved Changes Dock
         const storeForm = document.getElementById('storeEditorForm');
@@ -831,13 +864,113 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
             });
         }
 
+        // Automatic Dominant + Accent Color Extractor from Seller's Logo (HTML5 Canvas)
+        function rgbToHex(r, g, b) {
+            return '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
+        }
+
+        function rgbToHsl(r, g, b) {
+            r /= 255; g /= 255; b /= 255;
+            const max = Math.max(r, g, b), min = Math.min(r, g, b);
+            let h = 0, s = 0, l = (max + min) / 2;
+            if (max !== min) {
+                const d = max - min;
+                s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+                else if (max === g) h = ((b - r) / d + 2) / 6;
+                else h = ((r - g) / d + 4) / 6;
+            }
+            return [h * 360, s, l];
+        }
+
+        function extractColorsFromImage(imgEl) {
+            const pInput = document.getElementById('themePrimaryInput');
+            const aInput = document.getElementById('themeAccentInput');
+            const hint   = document.getElementById('themeExtractHint');
+            if (!imgEl || !pInput || !aInput) return;
+
+            try {
+                const canvas = document.createElement('canvas');
+                const size = 64;
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(imgEl, 0, 0, size, size);
+                const data = ctx.getImageData(0, 0, size, size).data;
+
+                // Bucket vibrant pixels (skip transparent, near-white, near-black)
+                const buckets = new Map();
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+                    if (a < 140) continue;
+                    const [h, s, l] = rgbToHsl(r, g, b);
+                    if (l > 0.90 || l < 0.08 || s < 0.16) continue;
+
+                    const key = `${Math.round(r / 24) * 24},${Math.round(g / 24) * 24},${Math.round(b / 24) * 24}`;
+                    const entry = buckets.get(key) || { r: 0, g: 0, b: 0, w: 0, h, s, l };
+                    const weight = 1 + s * 2.2;
+                    entry.r += r * weight;
+                    entry.g += g * weight;
+                    entry.b += b * weight;
+                    entry.w += weight;
+                    buckets.set(key, entry);
+                }
+
+                const sorted = Array.from(buckets.values())
+                    .map((e) => {
+                        const r = e.r / e.w, g = e.g / e.w, b = e.b / e.w;
+                        const [h, s, l] = rgbToHsl(r, g, b);
+                        return { r, g, b, h, s, l, w: e.w, hex: rgbToHex(r, g, b) };
+                    })
+                    .sort((a, b) => b.w - a.w);
+
+                if (sorted.length === 0) return;
+
+                const primary = sorted[0];
+                // Pick the highest-weight color with a distinct hue (>= 35 deg apart) as Accent
+                let accent = sorted.find((c) => {
+                    const diff = Math.abs(c.h - primary.h);
+                    return Math.min(diff, 360 - diff) >= 35;
+                });
+
+                if (!accent) {
+                    // Derive a complementary vibrant accent if the logo is monochrome
+                    accent = sorted[1] || {
+                        hex: rgbToHex(
+                            Math.min(255, primary.r * 0.7 + 75),
+                            Math.min(255, primary.g * 0.7 + 45),
+                            Math.min(255, primary.b * 0.7 + 20)
+                        )
+                    };
+                }
+
+                pInput.value = primary.hex;
+                aInput.value = accent.hex;
+                if (hint) {
+                    hint.innerHTML = `<i class="bi bi-check-circle-fill text-success me-1"></i>Auto-matched from logo: <strong>${primary.hex}</strong> &amp; <strong>${accent.hex}</strong> — click Save to apply!`;
+                }
+                showSaveDock();
+            } catch (err) {
+                console.warn('Logo color extraction skipped:', err);
+            }
+        }
+
         previewFile(bannerInput, bannerPreview, () => {
             document.getElementById('removeBannerFlag').value = '';
             showSaveDock();
         });
         previewFile(logoInput, logoPreview, () => {
             document.getElementById('removeLogoFlag').value = '';
+            const runExtract = () => extractColorsFromImage(logoPreview);
+            if (logoPreview.complete && logoPreview.naturalWidth > 0) runExtract();
+            else logoPreview.addEventListener('load', runExtract, { once: true });
             showSaveDock();
+        });
+
+        document.getElementById('extractLogoColorsBtn')?.addEventListener('click', () => {
+            if (logoPreview && logoPreview.naturalWidth > 0) {
+                extractColorsFromImage(logoPreview);
+            }
         });
 
         // 2. Slide-Over Product Drawer (Add & Edit)

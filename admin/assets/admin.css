@@ -14,6 +14,11 @@
     --gv-shadow-blue: 0 10px 24px rgba(0, 59, 149, 0.26);
 }
 
+html, body {
+    max-width: 100%;
+    overflow-x: clip;
+}
+
 body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--gv-bg);
@@ -253,7 +258,10 @@ body {
     position: fixed;
     bottom: 20px;
     left: 50%;
-    transform: translateX(-50%) translateY(120px);
+    transform: translateX(-50%) translateY(180px);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
     z-index: 1040;
     background: var(--gv-indigo);
     color: #fff;
@@ -262,12 +270,17 @@ body {
     box-shadow: 0 18px 40px rgba(23, 27, 82, 0.28);
     display: flex;
     align-items: center;
-    gap: 1.25rem;
-    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    gap: 1rem;
+    white-space: nowrap;
+    max-width: calc(100vw - 24px);
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, visibility 0.2s ease;
 }
 
 .save-dock.visible {
     transform: translateX(-50%) translateY(0);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
 }
 
 /* Visual Product Cards Grid */

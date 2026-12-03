@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/includes/db.php';
+require_once __DIR__ . '/includes/theme_helper.php';
 
 $pdo = getDB();
 $productId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
@@ -27,6 +28,50 @@ if (!$vendor) {
     header('Location: index.php');
     exit;
 }
+
+// Handle Product Review Submission
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_product_review') {
+    if (verify_csrf($_POST['csrf_token'] ?? null)) {
+        $reviewerName = trim($_POST['reviewer_name'] ?? '');
+        $rating       = max(1, min(5, (int)($_POST['rating'] ?? 5)));
+        $comment      = trim($_POST['comment'] ?? '');
+
+        if ($reviewerName !== '' && $comment !== '') {
+            $ins = $pdo->prepare('INSERT INTO product_reviews (product_id, reviewer_name, rating, comment) VALUES (?, ?, ?, ?)');
+            $ins->execute([$productId, $reviewerName, $rating, $comment]);
+
+            // Recalculate product average rating & review count
+            $agg = $pdo->prepare('SELECT AVG(rating) AS avg_r, COUNT(*) AS cnt FROM product_reviews WHERE product_id = ?');
+            $agg->execute([$productId]);
+            $stats = $agg->fetch();
+            if ($stats && (int)$stats['cnt'] > 0) {
+                $upd = $pdo->prepare('UPDATE products SET rating = ?, reviews = ? WHERE id = ?');
+                $upd->execute([round((float)$stats['avg_r'], 1), (int)$stats['cnt'], $productId]);
+            }
+
+            $_SESSION['pdp_flash'] = ['type' => 'success', 'msg' => 'Thank you! Your product review has been published.'];
+        } else {
+            $_SESSION['pdp_flash'] = ['type' => 'danger', 'msg' => 'Please enter your name and review comment.'];
+        }
+    }
+    header('Location: product.php?id=' . $productId . '&store=' . urlencode($vendor['subdomain']) . '#product-reviews');
+    exit;
+}
+
+// Load product reviews & star breakdown
+$revStmt = $pdo->prepare('SELECT * FROM product_reviews WHERE product_id = ? ORDER BY id DESC');
+$revStmt->execute([$productId]);
+$productReviews = $revStmt->fetchAll();
+
+$starCounts = [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 => 0];
+foreach ($productReviews as $rev) {
+    $rVal = max(1, min(5, (int)$rev['rating']));
+    $starCounts[$rVal]++;
+}
+$totalProdReviews = count($productReviews);
+$pdpFlash = $_SESSION['pdp_flash'] ?? null;
+unset($_SESSION['pdp_flash']);
+$token = csrf_token();
 
 // Load gallery media (extra photos + videos)
 $mStmt = $pdo->prepare('SELECT * FROM product_media WHERE product_id = ? ORDER BY sort_order ASC, id ASC');
@@ -82,6 +127,10 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= h($product['name']) ?> — <?= h($vendor['name']) ?></title>
+    <link rel="manifest" href="manifest.php?store=<?= urlencode($vendor['subdomain']) ?>">
+    <meta name="theme-color" content="<?= h($vendor['theme_primary'] ?? '#003B95') ?>">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -89,6 +138,7 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link href="assets/css/storefront.css" rel="stylesheet">
+    <?= renderVendorThemeStyle($vendor) ?>
 
     <style>
         .pdp-media-stage {
@@ -208,8 +258,8 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
             </a>
 
             <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                <a href="<?= h($storeUrl) ?>" class="store-nav-link">
-                    <i class="bi bi-arrow-left me-1"></i>All Products
+                <a href="<?= h($storeUrl) ?>" class="store-nav-link px-2 px-sm-3" aria-label="Back to all products" title="All Products">
+                    <i class="bi bi-arrow-left"></i><span class="d-none d-sm-inline ms-1">All Products</span>
                 </a>
                 <button class="store-cart-btn position-relative" data-bs-toggle="offcanvas" data-bs-target="#cartDrawer" aria-label="Open Cart">
                     <i class="bi bi-bag-fill"></i>
@@ -222,15 +272,6 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
 
     <!-- Product Detail Main Content -->
     <main class="container py-4">
-        <!-- Breadcrumb -->
-        <nav aria-label="breadcrumb" class="mb-3">
-            <ol class="breadcrumb small mb-0">
-                <li class="breadcrumb-item"><a href="<?= h($storeUrl) ?>" class="text-decoration-none text-gv-blue"><?= h($vendor['name']) ?></a></li>
-                <li class="breadcrumb-item text-gv-muted"><?= h($product['category']) ?></li>
-                <li class="breadcrumb-item active text-truncate" aria-current="page" style="max-width:240px;"><?= h($product['name']) ?></li>
-            </ol>
-        </nav>
-
         <div class="row g-4 align-items-start">
             <!-- Left: Multi-Image & Video Gallery -->
             <div class="col-lg-6">
@@ -309,16 +350,20 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
                         <?= (int)$product['stock'] > 0 ? (int)$product['stock'] . ' in stock — ready to ship' : 'Currently out of stock' ?>
                     </div>
 
-                    <!-- Quantity + Add to Cart -->
-                    <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
+                    <!-- Quantity + Add to Cart & Buy Now -->
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
                         <div class="pdp-qty-box">
                             <button type="button" id="qtyMinus">−</button>
                             <span id="qtyValue" class="px-2 fw-bold">1</span>
                             <button type="button" id="qtyPlus">+</button>
                         </div>
 
-                        <button type="button" id="pdpAddBtn" class="btn btn-gv-primary flex-grow-1 py-2" <?= (int)$product['stock'] <= 0 ? 'disabled' : '' ?>>
+                        <button type="button" id="pdpAddBtn" class="btn btn-gv-soft flex-grow-1 py-2" style="border-color:#003B95;color:#003B95;" <?= (int)$product['stock'] <= 0 ? 'disabled' : '' ?>>
                             <i class="bi bi-bag-plus-fill me-1"></i>Add to Cart
+                        </button>
+
+                        <button type="button" id="pdpBuyNowBtn" class="btn btn-gv-primary flex-grow-1 py-2" <?= (int)$product['stock'] <= 0 ? 'disabled' : '' ?>>
+                            <i class="bi bi-lightning-charge-fill me-1"></i>Buy Now
                         </button>
                     </div>
 
@@ -343,6 +388,126 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
                 </div>
             </div>
         </div>
+
+        <!-- PRODUCT REVIEWS SECTION -->
+        <section id="product-reviews" class="mt-5 pt-2">
+            <?php if ($pdpFlash): ?>
+                <div class="alert alert-<?= h($pdpFlash['type']) ?> alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4" role="alert">
+                    <i class="bi <?= $pdpFlash['type'] === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' ?> me-2"></i>
+                    <?= h($pdpFlash['msg']) ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            <?php endif; ?>
+
+            <div class="row g-4">
+                <!-- Left: Rating Breakdown & Write a Review Form -->
+                <div class="col-lg-5">
+                    <div class="review-panel h-100">
+                        <h2 class="h5 fw-bold mb-3">Customer <span class="text-gv-blue">Reviews</span></h2>
+
+                        <div class="d-flex align-items-center gap-3 mb-3">
+                            <div class="text-center px-3 py-2 rounded-4" style="background:#F4F7FC;border:1px solid var(--gv-border);">
+                                <div class="h2 fw-bold mb-0" style="color:#003B95;"><?= number_format((float)$product['rating'], 1) ?></div>
+                                <div class="small text-warning">
+                                    <?php for ($s = 1; $s <= 5; $s++): ?>
+                                        <i class="bi <?= $s <= round((float)$product['rating']) ? 'bi-star-fill' : 'bi-star' ?>"></i>
+                                    <?php endfor; ?>
+                                </div>
+                                <div class="text-gv-muted" style="font-size:0.72rem;"><?= $totalProdReviews ?> <?= $totalProdReviews === 1 ? 'review' : 'reviews' ?></div>
+                            </div>
+
+                            <div class="flex-grow-1 d-flex flex-column gap-1">
+                                <?php for ($star = 5; $star >= 1; $star--): ?>
+                                    <?php $pct = $totalProdReviews > 0 ? round(($starCounts[$star] / $totalProdReviews) * 100) : 0; ?>
+                                    <div class="d-flex align-items-center gap-2 small">
+                                        <span class="text-gv-muted" style="width:26px;"><?= $star ?>★</span>
+                                        <div class="rating-bar-track">
+                                            <div class="rating-bar-fill" style="width:<?= $pct ?>%;"></div>
+                                        </div>
+                                        <span class="text-gv-muted" style="width:22px;text-align:right;"><?= $starCounts[$star] ?></span>
+                                    </div>
+                                <?php endfor; ?>
+                            </div>
+                        </div>
+
+                        <hr class="my-3">
+
+                        <h3 class="h6 fw-bold mb-2">Write a Review</h3>
+                        <form method="POST">
+                            <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                            <input type="hidden" name="action" value="add_product_review">
+
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold mb-1 d-block">Your Rating</label>
+                                <div class="star-picker">
+                                    <?php for ($i = 5; $i >= 1; $i--): ?>
+                                        <input type="radio" name="rating" id="pStar<?= $i ?>" value="<?= $i ?>" <?= $i === 5 ? 'checked' : '' ?>>
+                                        <label for="pStar<?= $i ?>" title="<?= $i ?> stars"><i class="bi bi-star-fill"></i></label>
+                                    <?php endfor; ?>
+                                </div>
+                            </div>
+
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold mb-1">Your Name</label>
+                                <input type="text" name="reviewer_name" class="form-control form-control-sm rounded-3" required placeholder="e.g. Aarav Patel">
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold mb-1">Your Review</label>
+                                <textarea name="comment" rows="3" class="form-control form-control-sm rounded-3" required placeholder="Share your experience with this product..."></textarea>
+                            </div>
+
+                            <button type="submit" class="btn btn-gv-primary w-100 btn-sm py-2">
+                                <i class="bi bi-send me-1"></i>Submit Product Review
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Right: Review List -->
+                <div class="col-lg-7">
+                    <div class="review-panel h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h3 class="h6 fw-bold mb-0">Verified Buyer Feedback (<?= $totalProdReviews ?>)</h3>
+                        </div>
+
+                        <?php if (empty($productReviews)): ?>
+                            <div class="text-center py-5 text-gv-muted">
+                                <i class="bi bi-chat-square-heart fs-1 opacity-50 d-block mb-2"></i>
+                                <p class="fw-semibold mb-1">No reviews yet for this product</p>
+                                <small>Be the first to share your thoughts using the form on the left!</small>
+                            </div>
+                        <?php else: ?>
+                            <div class="d-flex flex-column gap-3">
+                                <?php foreach ($productReviews as $rev): ?>
+                                    <div class="review-card">
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="review-avatar"><?= h(makeInitials($rev['reviewer_name'])) ?></span>
+                                                <div>
+                                                    <div class="fw-bold small"><?= h($rev['reviewer_name']) ?></div>
+                                                    <div class="text-gv-muted" style="font-size:0.72rem;">
+                                                        <?= date('M j, Y', strtotime($rev['created_at'])) ?>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <span class="small" style="color:#FF7A00;">
+                                                <?php for ($s = 1; $s <= 5; $s++): ?>
+                                                    <i class="bi <?= $s <= (int)$rev['rating'] ? 'bi-star-fill' : 'bi-star' ?>"></i>
+                                                <?php endfor; ?>
+                                            </span>
+                                        </div>
+                                        <p class="small text-gv-muted mb-0" style="line-height:1.55;">
+                                            <?= nl2br(h($rev['comment'])) ?>
+                                        </p>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </div>
+        </section>
 
         <!-- More Products from This Seller -->
         <?php if (!empty($relatedProducts)): ?>
@@ -410,6 +575,7 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="assets/js/pwa-install.js"></script>
     <script>
         const gallery = <?= json_encode(array_map(static function ($item) {
             $yt = $item['type'] === 'video' ? youtubeEmbedUrl($item['src']) : null;
@@ -505,6 +671,11 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
             cartQty += qty;
             renderPdpCart();
             bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('cartDrawer')).show();
+        });
+
+        document.getElementById('pdpBuyNowBtn')?.addEventListener('click', () => {
+            const total = productData.price * qty;
+            alert(`Express Buy Now: ${qty} × "${productData.name}" — Total ${formatINRJS(total)}. Ready for checkout!`);
         });
 
         renderPdpCart();

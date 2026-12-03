@@ -1,9 +1,11 @@
 /**
- * Light-Mode Interactive Fractal / Fluted Glass Shader (Pure WebGL GLSL, from scratch)
- * - Crisp pearlescent light canvas with flowing Buymoon Royal Cobalt (#003B95) &
- *   Tangerine Orange (#FF7A00) translucent light waves refracting behind vertical glass ribs
- * - Vivid hover reaction: cursor bends the glass flutes, boosts RGB prism dispersion,
- *   and glides a soft cobalt-tangerine light shimmer across the crystal ridges
+ * Next-Gen Light-Mode Fractal / Fluted Crystal Glass Shader (Pure WebGL GLSL)
+ * Features:
+ * - Sweeping diagonal silk-aurora ribbons & shimmering caustic light folds
+ *   in Buymoon Royal Cobalt (#003B95), Electric Sapphire, and Vibrant Tangerine (#FF7A00)
+ * - Authentic cylindrical fluted glass magnification (signature staircase/S-curve refraction)
+ * - Vivid RGB chromatic prism dispersion + razor-sharp crystal specular glints
+ * - Interactive cursor prism beam + click shockwave refraction ripple
  */
 (() => {
     const canvas = document.getElementById('fractalGlassCanvas');
@@ -25,54 +27,62 @@
         precision highp float;
         varying vec2 v_uv;
 
-        uniform vec2 u_res;
+        uniform vec2  u_res;
         uniform float u_time;
-        uniform vec2 u_mouse;
+        uniform vec2  u_mouse;
         uniform float u_hover;
         uniform float u_speed;
-        uniform float u_scroll;
+        uniform vec2  u_ripplePos;
+        uniform float u_rippleAge;
 
         float hash(vec2 p) {
             return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
         }
 
-        // Soft Light-Mode Buymoon Cobalt & Tangerine Fluid Field
-        vec3 fluidLightField(vec2 p, float t, vec2 m, float hover, float scroll, float aspect) {
+        // Domain-warped flowing silk-ribbon & caustic light field behind the crystal glass
+        vec3 studioLightScene(vec2 p, float t, vec2 m, float hover, float aspect) {
+            // Smooth flowing organic warp
             vec2 q = p;
-            q.y -= scroll * 0.42; // Light waves sweep upward as you scroll
-            q.x += 0.11 * sin(q.y * 2.3 + t * 0.45) + 0.05 * cos(q.x * 2.8 - t * 0.35);
-            q.y += 0.11 * cos(q.x * 2.1 - t * 0.40) + 0.05 * sin(q.y * 2.6 + t * 0.30);
+            q.x += 0.16 * sin(p.y * 3.2 + t * 0.85) + 0.07 * cos(p.x * 4.0 - t * 0.55);
+            q.y += 0.14 * cos(p.x * 2.8 - t * 0.70) + 0.06 * sin(p.y * 3.6 + t * 0.45);
 
-            // Airy pearlescent light base (#F3F7FE)
-            vec3 base       = vec3(0.952, 0.968, 0.996);
-            vec3 cobaltTint = vec3(0.100, 0.360, 0.860); // Buymoon Royal Cobalt
-            vec3 skyTint    = vec3(0.420, 0.680, 0.990); // Soft sky sapphire
-            vec3 orangeTint = vec3(1.000, 0.500, 0.080); // Buymoon Tangerine Orange
-            vec3 peachTint  = vec3(1.000, 0.740, 0.480); // Warm golden peach
+            // Crisp studio pearl-white canvas
+            vec3 bg       = vec3(0.958, 0.973, 0.998);
+            vec3 cobalt   = vec3(0.000, 0.255, 0.780); // Buymoon Royal Cobalt
+            vec3 sapphire = vec3(0.060, 0.560, 0.980); // Luminous Electric Sapphire
+            vec3 orange   = vec3(1.000, 0.455, 0.000); // Buymoon Tangerine Orange
+            vec3 gold     = vec3(1.000, 0.720, 0.180); // Warm Sunlit Amber
 
-            // Flowing color clouds behind frosted glass
-            vec2 c1 = vec2(0.18 + 0.16 * sin(t * 0.38), 0.66 + 0.18 * cos(t * 0.31)) + (m - 0.5) * 0.14 * hover;
-            vec2 c2 = vec2(0.84 + 0.14 * cos(t * 0.34), 0.34 + 0.20 * sin(t * 0.42)) - (m - 0.5) * 0.12 * hover;
-            vec2 c3 = vec2(0.56 + 0.22 * sin(t * 0.26 + 1.5), 0.18 + 0.15 * cos(t * 0.34 + 0.7));
-            vec2 c4 = vec2(0.45 + 0.20 * cos(t * 0.29 + 2.5), 0.86 + 0.12 * sin(t * 0.27));
+            // Diagonal sweeping ribbon 1 (Royal Cobalt -> Electric Sapphire)
+            float diag1 = q.x * 0.85 + q.y * 0.75 + 0.18 * sin(t * 0.65);
+            float ribbon1 = exp(-pow(sin(diag1 * 3.6 - t * 0.55), 2.0) * 8.5);
+            float core1   = exp(-pow(sin(diag1 * 3.6 - t * 0.55), 2.0) * 28.0);
 
-            float w1 = exp(-dot(q - c1, q - c1) * 4.5) * 0.34;
-            float w2 = exp(-dot(q - c2, q - c2) * 4.8) * 0.32;
-            float w3 = exp(-dot(q - c3, q - c3) * 5.2) * 0.22;
-            float w4 = exp(-dot(q - c4, q - c4) * 5.0) * 0.24;
+            // Diagonal sweeping ribbon 2 (Vibrant Tangerine -> Warm Gold, counter-flowing)
+            float diag2 = q.x * 0.78 - q.y * 0.68 + 0.20 * cos(t * 0.52);
+            float ribbon2 = exp(-pow(sin(diag2 * 3.1 + t * 0.48 + 1.1), 2.0) * 9.5);
+            float core2   = exp(-pow(sin(diag2 * 3.1 + t * 0.48 + 1.1), 2.0) * 30.0);
 
-            vec3 col = base;
-            col = mix(col, cobaltTint, clamp(w1, 0.0, 0.55));
-            col = mix(col, orangeTint, clamp(w2, 0.0, 0.48));
-            col = mix(col, skyTint,    clamp(w3, 0.0, 0.38));
-            col = mix(col, peachTint,  clamp(w4, 0.0, 0.38));
+            // Large soft studio color pools for rich depth
+            vec2 o1 = vec2(0.18 + 0.16 * sin(t * 0.45), 0.72 + 0.14 * cos(t * 0.38));
+            vec2 o2 = vec2(0.84 + 0.14 * cos(t * 0.40), 0.28 + 0.16 * sin(t * 0.48));
+            float pool1 = exp(-dot(p - o1, p - o1) * 4.2) * 0.48;
+            float pool2 = exp(-dot(p - o2, p - o2) * 4.4) * 0.46;
 
-            // Cursor-tracking color refraction wave behind the frosted ribs
+            vec3 col = bg;
+            col = mix(col, mix(cobalt, sapphire, 0.45), clamp(pool1 + ribbon1 * 0.52, 0.0, 0.82));
+            col = mix(col, mix(orange, gold, 0.35),     clamp(pool2 + ribbon2 * 0.56, 0.0, 0.82));
+
+            // Luminous caustic core highlights where ribbons peak
+            col = mix(col, sapphire, core1 * 0.35);
+            col = mix(col, gold,     core2 * 0.38);
+
+            // Cursor-tracking prism spotlight behind the glass ribs
             vec2 mDelta = (p - m) * vec2(aspect, 1.0);
             float mDist = length(mDelta);
-            float spot  = exp(-mDist * mDist * 5.5) * hover;
-            vec3 cursorTint = mix(orangeTint, cobaltTint, 0.5 + 0.45 * sin(t * 0.9 + p.x * 2.0));
-            col = mix(col, cursorTint, clamp(spot * 0.36, 0.0, 0.45));
+            float spot  = exp(-mDist * mDist * 5.2) * hover;
+            vec3 spotCol = mix(orange, sapphire, 0.5 + 0.5 * sin(t * 1.4 + p.x * 3.0));
+            col = mix(col, spotCol, clamp(spot * 0.58, 0.0, 0.68));
 
             return col;
         }
@@ -81,49 +91,62 @@
             vec2 uv = v_uv;
             float aspect = u_res.x / max(u_res.y, 1.0);
 
-            // Cursor influence in aspect-corrected space
+            // Cursor proximity in aspect-corrected space
             vec2 cursorDelta = (uv - u_mouse) * vec2(aspect, 1.0);
             float cursorDist = length(cursorDelta);
-            float cursorInfluence = exp(-cursorDist * cursorDist * 4.2) * u_hover;
+            float cursorInf  = exp(-cursorDist * cursorDist * 4.0) * u_hover;
 
-            // Vertical fluted crystal glass ribs
-            float flutes = clamp(floor(u_res.x / 30.0), 16.0, 54.0);
+            // Expanding click shockwave ring
+            float rippleInf = 0.0;
+            vec2 ripplePush = vec2(0.0);
+            if (u_rippleAge > 0.0 && u_rippleAge < 1.6) {
+                vec2 rDelta = (uv - u_ripplePos) * vec2(aspect, 1.0);
+                float rDist = length(rDelta);
+                float ringR = u_rippleAge * 0.95;
+                float ring  = exp(-pow((rDist - ringR) * 14.0, 2.0)) * (1.0 - u_rippleAge / 1.6);
+                rippleInf = ring;
+                ripplePush = normalize(rDelta + 0.0001) * ring * 0.032;
+            }
+
+            // Signature architectural fluted glass bars (wider, crisper optical cylinders)
+            float flutes = clamp(floor(u_res.x / 46.0), 12.0, 32.0);
             float ribCoord = uv.x * flutes;
-            float ribLocal = fract(ribCoord) * 2.0 - 1.0;
+            float ribIdx   = floor(ribCoord);
+            float ribLocal = fract(ribCoord) * 2.0 - 1.0; // -1..1 across each crystal cylinder
 
-            // Cylindrical optical refraction — amplifies on hover AND melts smoothly on scroll!
-            float curve = sin(ribLocal * 3.14159265);
-            float micro = sin(ribLocal * 6.28318530) * 0.22;
-            float hoverBoost = 1.0 + cursorInfluence * (2.2 + u_speed * 1.8) + u_scroll * 2.5;
-            float refractAmt = (curve + micro) * (0.030 / max(aspect * 0.52, 0.7)) * hoverBoost;
+            // True cylindrical glass lens distortion (creates iconic staircase/S-curve refraction!)
+            float lensCurve = sin(ribLocal * 3.14159265);
+            float lensStep  = ribLocal * (1.0 - ribLocal * ribLocal * 0.45);
+            float boost = 1.0 + cursorInf * (1.8 + u_speed * 1.6) + rippleInf * 2.4;
 
-            // Smooth radial glass push/pull near cursor
-            vec2 lensPull = cursorDelta * cursorInfluence * 0.05;
+            // Horizontal & vertical optical refraction per crystal flute
+            float refractX = (lensStep * 0.038 + lensCurve * 0.018) * boost;
+            float refractY = (lensCurve * 0.022 + sin(ribIdx * 0.7 + u_time * 0.6) * 0.006) * boost;
+            vec2 lensPull  = cursorDelta * cursorInf * 0.055 + ripplePush;
 
-            // Chromatic prism dispersion along each flute (intensifies as you scroll)
-            float disp = 0.26 + cursorInfluence * 0.48 + u_scroll * 0.65;
-            vec2 uvR = uv + vec2(refractAmt * (1.0 + disp), curve * 0.006 * hoverBoost) - lensPull * 1.15;
-            vec2 uvG = uv + vec2(refractAmt,                curve * 0.004 * hoverBoost) - lensPull;
-            vec2 uvB = uv + vec2(refractAmt * (1.0 - disp), curve * 0.002 * hoverBoost) - lensPull * 0.85;
+            // Vivid chromatic prism dispersion (R, G, B split noticeably at glass ridges!)
+            float disp = 0.34 + cursorInf * 0.52 + rippleInf * 0.65;
+            vec2 uvR = uv + vec2(refractX * (1.0 + disp), refractY * 1.12) - lensPull * 1.18;
+            vec2 uvG = uv + vec2(refractX,                refractY)        - lensPull;
+            vec2 uvB = uv + vec2(refractX * (1.0 - disp), refractY * 0.88) - lensPull * 0.82;
 
             float t = u_time;
-            float r = fluidLightField(uvR, t, u_mouse, u_hover, u_scroll, aspect).r;
-            float g = fluidLightField(uvG, t, u_mouse, u_hover, u_scroll, aspect).g;
-            float b = fluidLightField(uvB, t, u_mouse, u_hover, u_scroll, aspect).b;
+            float r = studioLightScene(uvR, t, u_mouse, u_hover, aspect).r;
+            float g = studioLightScene(uvG, t, u_mouse, u_hover, aspect).g;
+            float b = studioLightScene(uvB, t, u_mouse, u_hover, aspect).b;
             vec3 color = vec3(r, g, b);
 
-            // Architectural frosted glass rib shading (crisp light ridge + cool blue-gray shadow groove)
-            float ridge  = pow(max(0.0, 1.0 - abs(ribLocal - 0.52) * 4.2), 2.5);
-            float groove = smoothstep(0.72, 1.0, abs(ribLocal));
-            color -= vec3(0.075, 0.068, 0.045) * groove * (0.95 + cursorInfluence * 0.55 + u_scroll * 0.45);
-            color += vec3(0.070, 0.075, 0.085) * ridge * (0.85 + cursorInfluence * 0.9 + u_scroll * 0.75);
+            // Crisp 3D crystal bevel shading: razor-sharp bright specular glint + cool glass groove
+            float glintLeft  = pow(max(0.0, 1.0 - abs(ribLocal + 0.62) * 5.5), 3.0);
+            float glintRight = pow(max(0.0, 1.0 - abs(ribLocal - 0.58) * 4.0), 2.4);
+            float groove     = smoothstep(0.78, 1.0, abs(ribLocal));
 
-            // Frosted pearl mist wash as hero scrolls away
-            vec3 frostTint = vec3(0.955, 0.972, 0.998);
-            color = mix(color, frostTint, u_scroll * 0.36);
+            color -= vec3(0.095, 0.085, 0.055) * groove * (1.0 + cursorInf * 0.45);
+            color += vec3(0.16, 0.17, 0.19) * glintRight * (0.9 + cursorInf * 1.1 + rippleInf * 1.2);
+            color += vec3(0.10, 0.12, 0.15) * glintLeft  * (0.65 + cursorInf * 0.8);
 
-            // Subtle tactile grain
-            float grain = (hash(gl_FragCoord.xy + fract(t) * 100.0) - 0.5) * 0.014;
+            // Subtle fine studio grain
+            float grain = (hash(gl_FragCoord.xy + fract(t) * 100.0) - 0.5) * 0.015;
             color += grain;
 
             gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
@@ -160,25 +183,21 @@
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-    const uRes    = gl.getUniformLocation(program, 'u_res');
-    const uTime   = gl.getUniformLocation(program, 'u_time');
-    const uMouse  = gl.getUniformLocation(program, 'u_mouse');
-    const uHover  = gl.getUniformLocation(program, 'u_hover');
-    const uSpeed  = gl.getUniformLocation(program, 'u_speed');
-    const uScroll = gl.getUniformLocation(program, 'u_scroll');
+    const uRes       = gl.getUniformLocation(program, 'u_res');
+    const uTime      = gl.getUniformLocation(program, 'u_time');
+    const uMouse     = gl.getUniformLocation(program, 'u_mouse');
+    const uHover     = gl.getUniformLocation(program, 'u_hover');
+    const uSpeed     = gl.getUniformLocation(program, 'u_speed');
+    const uRipplePos = gl.getUniformLocation(program, 'u_ripplePos');
+    const uRippleAge = gl.getUniformLocation(program, 'u_rippleAge');
 
     let targetMouse = { x: 0.5, y: 0.5 };
     let currentMouse = { x: 0.5, y: 0.5 };
     let targetHover = 0.0;
     let currentHover = 0.0;
-    let targetScroll = 0.0;
-    let currentScroll = 0.0;
     let speed = 0.0;
-
-    window.addEventListener('scroll', () => {
-        const h = Math.max(canvas.offsetHeight * 0.9, 1);
-        targetScroll = Math.min(1, Math.max(0, window.scrollY / h));
-    }, { passive: true });
+    let ripplePos = { x: 0.5, y: 0.5 };
+    let rippleStart = -10.0;
 
     window.addEventListener('pointermove', (e) => {
         const rect = canvas.getBoundingClientRect();
@@ -191,14 +210,21 @@
         if (inside) {
             const nx = (e.clientX - rect.left) / Math.max(rect.width, 1);
             const ny = 1.0 - (e.clientY - rect.top) / Math.max(rect.height, 1);
-            const dx = nx - targetMouse.x;
-            const dy = ny - targetMouse.y;
-            speed = Math.min(1.0, speed + Math.hypot(dx, dy) * 6.5);
+            speed = Math.min(1.0, speed + Math.hypot(nx - targetMouse.x, ny - targetMouse.y) * 7.0);
             targetMouse.x = nx;
             targetMouse.y = ny;
             targetHover = 1.0;
         } else {
             targetHover = 0.0;
+        }
+    }, { passive: true });
+
+    window.addEventListener('pointerdown', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+            ripplePos.x = (e.clientX - rect.left) / Math.max(rect.width, 1);
+            ripplePos.y = 1.0 - (e.clientY - rect.top) / Math.max(rect.height, 1);
+            rippleStart = (performance.now() - start) * 0.001;
         }
     }, { passive: true });
 
@@ -228,19 +254,20 @@
     function render(now) {
         resize();
         const elapsed = prefersReducedMotion ? 1.5 : (now - start) * 0.001;
+        const rippleAge = rippleStart >= 0 ? (elapsed - rippleStart) : -1.0;
 
-        currentMouse.x += (targetMouse.x - currentMouse.x) * 0.11;
-        currentMouse.y += (targetMouse.y - currentMouse.y) * 0.11;
-        currentHover   += (targetHover - currentHover) * 0.08;
-        currentScroll  += (targetScroll - currentScroll) * 0.12;
-        speed          *= 0.90;
+        currentMouse.x += (targetMouse.x - currentMouse.x) * 0.12;
+        currentMouse.y += (targetMouse.y - currentMouse.y) * 0.12;
+        currentHover   += (targetHover - currentHover) * 0.09;
+        speed          *= 0.89;
 
         gl.uniform2f(uRes, canvas.width, canvas.height);
         gl.uniform1f(uTime, elapsed);
         gl.uniform2f(uMouse, currentMouse.x, currentMouse.y);
         gl.uniform1f(uHover, currentHover);
         gl.uniform1f(uSpeed, speed);
-        gl.uniform1f(uScroll, currentScroll);
+        gl.uniform2f(uRipplePos, ripplePos.x, ripplePos.y);
+        gl.uniform1f(uRippleAge, rippleAge);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
         if (!prefersReducedMotion) {

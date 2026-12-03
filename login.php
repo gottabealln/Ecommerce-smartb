@@ -3,11 +3,7 @@ require_once __DIR__ . '/includes/db.php';
 
 $pdo = getDB();
 
-// Already logged in? Send straight to Store Studio
-if (!empty($_SESSION['vendor_id'])) {
-    header('Location: admin/index.php');
-    exit;
-}
+$loggedInVendorName = !empty($_SESSION['vendor_id']) ? ($_SESSION['vendor_name'] ?? 'My Store') : null;
 
 $mode = ($_GET['mode'] ?? 'login') === 'signup' ? 'signup' : 'login';
 $error = null;
@@ -105,6 +101,10 @@ $token = csrf_token();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Seller Portal — Smartb</title>
+    <link rel="manifest" href="manifest.php">
+    <meta name="theme-color" content="#003B95">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -123,7 +123,7 @@ $token = csrf_token();
         <!-- Floating White Pill Navbar -->
         <div class="container pt-3 pt-md-4 fractal-hero-layer">
             <nav class="smartb-pill-nav mx-auto d-flex justify-content-between align-items-center gap-2">
-                <a href="index.php" class="smartb-logo">
+                <a href="index.php?store=nordiccraft" class="smartb-logo">
                     Smart<span class="b-accent">b</span>
                     <i class="bi bi-wifi ms-1" style="font-size:0.8rem;color:var(--smartb-green);transform:rotate(45deg);"></i>
                     <i class="bi bi-wifi ms-1" style="font-size:0.8rem;color:var(--smartb-orange);transform:rotate(45deg);"></i>
@@ -133,10 +133,13 @@ $token = csrf_token();
                     <a href="#how-it-works" class="smartb-nav-link">How It Works</a>
                     <a href="#features" class="smartb-nav-link">Features</a>
                     <a href="#faq" class="smartb-nav-link">FAQ</a>
-                    <a href="index.php" class="smartb-nav-link">Live Demo Store</a>
+                    <a href="index.php?store=nordiccraft" class="smartb-nav-link">Live Demo Store</a>
                 </div>
 
                 <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="smartb-nav-link border-0 bg-transparent fw-semibold d-none d-md-inline-flex align-items-center gap-1" data-pwa-install title="Install Smartb App">
+                        <i class="bi bi-download"></i><span>Install App</span>
+                    </button>
                     <button type="button" class="smartb-nav-link border-0 bg-transparent fw-semibold" id="navLoginBtn">Log In</button>
                     <button type="button" class="btn btn-smartb-navy btn-sm px-4 py-2" id="navSignupBtn">Sign Up</button>
                 </div>
@@ -148,13 +151,24 @@ $token = csrf_token();
             <div class="row g-4 g-lg-5 align-items-center">
                 <!-- Left Column: Headline, Live Subdomain Preview & Stats -->
                 <div class="col-lg-6">
-                    <div class="smartb-eyebrow mb-3">A SMART WAY TO SELL</div>
+                    <div class="smartb-eyebrow mb-3">
+                        <i class="bi bi-shop" style="color:var(--smartb-orange);font-size:0.85rem;"></i>
+                        <span>A SMART WAY TO SELL</span>
+                    </div>
                     <h1 class="hero-display-title mb-3">
                         Smart Stores<br>Designed to<br>Sell.
                     </h1>
-                    <p class="hero-subtitle mb-0">
+                    <p class="hero-subtitle mb-4">
                         Get your own branded subdomain storefront, showcase your business photos &amp; products, and manage everything from one effortless Seller Studio.
                     </p>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <a href="demo-builder.php" class="btn btn-smartb-navy px-4 py-2">
+                            <i class="bi bi-shop-window me-1"></i>Preview Your Store for Free
+                        </a>
+                        <a href="pricing.php" class="btn btn-outline-primary rounded-pill px-4 py-2 fw-semibold" style="background:rgba(255,255,255,0.84);border-color:#003B95;color:#003B95;">
+                            View Pricing
+                        </a>
+                    </div>
                 </div>
 
                 <!-- Right Column: Elevated White Seller Login / Sign Up Card -->
@@ -198,7 +212,7 @@ $token = csrf_token();
                             </div>
 
                             <div class="demo-chip mb-3 d-flex justify-content-between align-items-center" id="fillDemoBtn" title="Click to autofill demo seller credentials">
-                                <span><i class="bi bi-stars me-1" style="color:var(--smartb-orange);"></i><strong>Demo:</strong> seller@nordiccraft.com / password123</span>
+                                <span><i class="bi bi-person-check-fill me-1" style="color:var(--smartb-orange);"></i><strong>Demo:</strong> seller@nordiccraft.com / password123</span>
                                 <span class="badge rounded-pill bg-white text-dark border">Fill</span>
                             </div>
 
@@ -214,13 +228,17 @@ $token = csrf_token();
 
                             <div class="mb-3">
                                 <label class="form-label small fw-semibold">Business Name</label>
-                                <input type="text" name="business_name" id="signupBusiness" class="form-control" required placeholder="e.g. Velvet Bean Roasters">
+                                <input type="text" name="business_name" id="signupBusiness" class="form-control" required
+                                       placeholder="e.g. Velvet Bean Roasters"
+                                       value="<?= h($_POST['business_name'] ?? $_GET['business'] ?? '') ?>">
                             </div>
 
                             <div class="mb-3">
                                 <label class="form-label small fw-semibold">Your Store Subdomain</label>
                                 <div class="input-group">
-                                    <input type="text" name="subdomain" id="signupSubdomain" class="form-control" required placeholder="velvetbean">
+                                    <input type="text" name="subdomain" id="signupSubdomain" class="form-control" required
+                                           placeholder="velvetbean"
+                                           value="<?= h($_POST['subdomain'] ?? $_GET['slug'] ?? '') ?>">
                                     <span class="input-group-text bg-light text-muted small" style="border-radius:0 14px 14px 0;">.smartb.com</span>
                                 </div>
                             </div>
@@ -309,7 +327,7 @@ $token = csrf_token();
                     <h2 class="section-heading mb-0">Everything you need to run your digital storefront</h2>
                 </div>
                 <div class="col-lg-5 text-lg-end">
-                    <a href="index.php" class="btn btn-outline-primary rounded-pill px-4 fw-semibold" style="border-color:#003B95;color:#003B95;">
+                    <a href="index.php?store=nordiccraft" class="btn btn-outline-primary rounded-pill px-4 fw-semibold" style="border-color:#003B95;color:#003B95;">
                         View Live Sample Store <i class="bi bi-box-arrow-up-right ms-1"></i>
                     </a>
                 </div>
@@ -393,7 +411,7 @@ $token = csrf_token();
                             <button type="button" class="btn btn-smartb-navy px-4" id="ctaStartSelling">
                                 Create Your Free Store <i class="bi bi-arrow-up-right ms-1"></i>
                             </button>
-                            <a href="index.php" class="btn btn-outline-primary rounded-pill px-4 fw-semibold" style="border-color:#003B95;color:#003B95;">
+                            <a href="index.php?store=nordiccraft" class="btn btn-outline-primary rounded-pill px-4 fw-semibold" style="border-color:#003B95;color:#003B95;">
                                 Explore Demo Storefront
                             </a>
                         </div>
@@ -506,7 +524,7 @@ $token = csrf_token();
             <div class="d-flex gap-3">
                 <a href="#how-it-works" class="text-decoration-none text-muted">How It Works</a>
                 <a href="#features" class="text-decoration-none text-muted">Features</a>
-                <a href="index.php" class="text-decoration-none text-muted">Demo Store</a>
+                <a href="index.php?store=nordiccraft" class="text-decoration-none text-muted">Demo Store</a>
             </div>
         </div>
     </footer>
@@ -514,6 +532,7 @@ $token = csrf_token();
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="assets/js/fractal-glass.js"></script>
+    <script src="assets/js/pwa-install.js"></script>
     <script>
         // Multi-Layer Split Parallax (Left headline & Right auth card separate with depth on scroll)
         (() => {
