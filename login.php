@@ -123,25 +123,24 @@ $token = csrf_token();
         <!-- Floating White Pill Navbar -->
         <div class="container pt-3 pt-md-4 fractal-hero-layer">
             <nav class="smartb-pill-nav mx-auto d-flex justify-content-between align-items-center gap-2">
-                <a href="index.php?store=nordiccraft" class="smartb-logo">
+                <a href="index.php?store=nordiccraft" class="smartb-logo flex-shrink-0">
                     Smart<span class="b-accent">b</span>
-                    <i class="bi bi-wifi ms-1" style="font-size:0.8rem;color:var(--smartb-green);transform:rotate(45deg);"></i>
                     <i class="bi bi-wifi ms-1" style="font-size:0.8rem;color:var(--smartb-orange);transform:rotate(45deg);"></i>
                 </a>
 
-                <div class="d-none d-md-flex align-items-center gap-2">
-                    <a href="#how-it-works" class="smartb-nav-link">How It Works</a>
-                    <a href="#features" class="smartb-nav-link">Features</a>
-                    <a href="#faq" class="smartb-nav-link">FAQ</a>
-                    <a href="index.php?store=nordiccraft" class="smartb-nav-link">Live Demo Store</a>
+                <div class="d-none d-lg-flex align-items-center gap-2">
+                    <a href="#how-it-works" class="smartb-nav-link text-nowrap">How It Works</a>
+                    <a href="#features" class="smartb-nav-link text-nowrap">Features</a>
+                    <a href="#faq" class="smartb-nav-link text-nowrap">FAQ</a>
+                    <a href="index.php?store=nordiccraft" class="smartb-nav-link text-nowrap">Demo Store</a>
                 </div>
 
-                <div class="d-flex align-items-center gap-2">
-                    <button type="button" class="smartb-nav-link border-0 bg-transparent fw-semibold d-none d-md-inline-flex align-items-center gap-1" data-pwa-install title="Install Smartb App">
-                        <i class="bi bi-download"></i><span>Install App</span>
+                <div class="d-flex align-items-center gap-1 gap-sm-2 flex-shrink-0">
+                    <button type="button" class="smartb-nav-link border-0 bg-transparent fw-semibold d-inline-flex align-items-center gap-1 text-nowrap" data-pwa-install title="Install Smartb App" aria-label="Install Smartb App">
+                        <i class="bi bi-download"></i><span class="d-none d-md-inline">Install App</span>
                     </button>
-                    <button type="button" class="smartb-nav-link border-0 bg-transparent fw-semibold" id="navLoginBtn">Log In</button>
-                    <button type="button" class="btn btn-smartb-navy btn-sm px-4 py-2" id="navSignupBtn">Sign Up</button>
+                    <button type="button" class="smartb-nav-link border-0 bg-transparent fw-semibold text-nowrap" id="navLoginBtn">Log In</button>
+                    <button type="button" class="btn btn-smartb-navy btn-sm px-3 px-sm-4 py-2 text-nowrap" id="navSignupBtn">Sign Up</button>
                 </div>
             </nav>
         </div>
