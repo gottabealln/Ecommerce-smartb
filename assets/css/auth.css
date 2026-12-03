@@ -165,12 +165,22 @@ body {
     letter-spacing: -0.035em;
     line-height: 1.07;
     color: var(--smartb-ink);
+    text-shadow: 0 2px 22px rgba(255, 255, 255, 0.85);
 }
 
 .hero-subtitle {
-    color: var(--smartb-muted);
-    font-size: 1rem;
-    max-width: 490px;
+    color: #0F2147;
+    font-size: 0.98rem;
+    font-weight: 500;
+    line-height: 1.55;
+    max-width: 500px;
+    background: rgba(255, 255, 255, 0.74);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.88);
+    border-radius: 16px;
+    padding: 0.85rem 1.1rem;
+    box-shadow: 0 8px 24px rgba(0, 59, 149, 0.06);
 }
 
 /* Light Frosted Glass Stat Chips */
