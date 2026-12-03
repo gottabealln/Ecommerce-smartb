@@ -533,51 +533,6 @@ $token = csrf_token();
     <script src="assets/js/fractal-glass.js"></script>
     <script src="assets/js/pwa-install.js"></script>
     <script>
-        // Multi-Layer Split Parallax (Left headline & Right auth card separate with depth on scroll)
-        (() => {
-            const hero = document.getElementById('heroSection');
-            if (!hero || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-            const navWrap  = hero.querySelector('.smartb-pill-nav')?.parentElement;
-            const cols     = hero.querySelectorAll('main .row > .col-lg-6');
-            const leftCol  = cols[0];
-            const rightCol = cols[1];
-            const cue      = hero.querySelector('.scroll-cue');
-            let ticking = false;
-
-            function updateSplitParallax() {
-                const maxScroll = Math.max(hero.offsetHeight * 0.85, 1);
-                const progress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
-                const eased = 1 - Math.pow(1 - progress, 2);
-
-                if (leftCol) {
-                    leftCol.style.transform = `translate3d(${(-eased * 22).toFixed(1)}px, ${(-eased * 85).toFixed(1)}px, 0)`;
-                    leftCol.style.opacity = (1 - eased * 0.85).toFixed(3);
-                }
-                if (rightCol) {
-                    const scale = 1 - eased * 0.06;
-                    rightCol.style.transform = `translate3d(${(eased * 22).toFixed(1)}px, ${(-eased * 32).toFixed(1)}px, 0) scale(${scale.toFixed(4)}) rotate(${(eased * 1.4).toFixed(2)}deg)`;
-                    rightCol.style.opacity = (1 - eased * 0.65).toFixed(3);
-                }
-                if (navWrap) {
-                    navWrap.style.transform = `translate3d(0, ${(-eased * 20).toFixed(1)}px, 0)`;
-                    navWrap.style.opacity = (1 - eased * 0.5).toFixed(3);
-                }
-                if (cue) {
-                    cue.style.opacity = Math.max(0, 1 - progress * 3.5).toFixed(3);
-                }
-
-                ticking = false;
-            }
-
-            window.addEventListener('scroll', () => {
-                if (!ticking) {
-                    requestAnimationFrame(updateSplitParallax);
-                    ticking = true;
-                }
-            }, { passive: true });
-            updateSplitParallax();
-        })();
         const tabLogin   = document.getElementById('tabLogin');
         const tabSignup  = document.getElementById('tabSignup');
         const loginForm  = document.getElementById('loginForm');

@@ -36,14 +36,11 @@ body {
 }
 
 .fractal-hero-page {
-    position: sticky;
-    top: 0;
+    position: relative;
     min-height: 100vh;
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    transform-origin: center top;
-    will-change: transform, border-radius, opacity;
     background:
         repeating-linear-gradient(
             90deg,
@@ -517,6 +514,13 @@ body {
 .anim-mode-btn.active {
     background: var(--smartb-navy);
     color: #fff;
+}
+
+@media (max-width: 991.98px) {
+    .fractal-hero-page {
+        position: relative;
+        min-height: auto;
+    }
 }
 
 /* Mobile Responsiveness for Login & Create Seller Store */
