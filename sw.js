@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smartb-pwa-v1';
+const CACHE_NAME = 'smartb-pwa-v2';
 const STATIC_ASSETS = [
     './assets/css/storefront.css',
     './assets/css/auth.css',
@@ -44,6 +44,39 @@ self.addEventListener('fetch', (event) => {
     );
 });
 
+// TRUE BACKGROUND WEB PUSH HANDLER (works even when the browser & app are closed!)
+self.addEventListener('push', (event) => {
+    event.waitUntil((async () => {
+        let title = 'New Store Update';
+        let body  = 'New products, restocks, or categories are live! Tap to view.';
+        let url   = './';
+
+        try {
+            const sub = await self.registration.pushManager.getSubscription();
+            if (sub && sub.endpoint) {
+                const resp = await fetch('./api/notifications.php?endpoint=' + encodeURIComponent(sub.endpoint), {
+                    cache: 'no-store',
+                });
+                const data = await resp.json();
+                if (data && data.ok && data.notification) {
+                    title = data.notification.title || title;
+                    body  = data.notification.body || body;
+                    url   = data.notification.target_url || url;
+                }
+            }
+        } catch (err) {
+            // Fall back to generic store update text if offline
+        }
+
+        await self.registration.showNotification(title, {
+            body,
+            icon: './assets/icons/icon-192.png',
+            badge: './assets/icons/icon-192.png',
+            vibrate: [150, 80, 150],
+            data: { url },
+        });
+    })());
+});
 
 // Open target product / category / storefront URL when buyer clicks a device notification
 self.addEventListener('notificationclick', (event) => {

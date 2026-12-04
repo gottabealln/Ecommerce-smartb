@@ -386,7 +386,7 @@ $storeQ  = urlencode($vendor['subdomain']);
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="assets/js/storefront.js"></script>
     <script src="assets/js/pwa-install.js"></script>
-    <script src="assets/js/store-notifications.js?v=1"></script>
+    <script src="assets/js/store-notifications.js?v=2"></script>
     <?php if ($initialCategory !== 'All'): ?>
     <script>
         // Trigger initial category filter when coming from categories.php

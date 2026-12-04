@@ -4,6 +4,7 @@ require_once dirname(__DIR__) . '/includes/upload_helper.php';
 require_once dirname(__DIR__) . '/includes/theme_helper.php';
 require_once dirname(__DIR__) . '/includes/plans.php';
 require_once dirname(__DIR__) . '/includes/order_helper.php';
+require_once dirname(__DIR__) . '/includes/webpush_helper.php';
 
 $pdo = getDB();
 
@@ -356,6 +357,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
             $customTitle = trim($_POST['notif_title'] ?? '');
             $customBody  = trim($_POST['notif_body'] ?? '');
 
+            $pushedAny = false;
             if ($isNewCategory) {
                 $nIns->execute([
                     $activeVendorId,
@@ -364,16 +366,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                     'Explore our brand new ' . $category . ' collection — starting with ' . $name . '!',
                     'products.php?store=' . $storeSlugQ . '&category=' . urlencode($category),
                 ]);
+                $pushedAny = true;
             }
 
             if ($productId === 0 && $sendPush) {
                 $nTitle = $customTitle !== '' ? $customTitle : ('New Drop: ' . $name);
                 $nBody  = $customBody !== '' ? $customBody : ('Just added at ' . $vendor['name'] . ' for ' . formatINR($price) . '. Tap to shop now!');
                 $nIns->execute([$activeVendorId, 'new_product', $nTitle, $nBody, $prodTarget]);
+                $pushedAny = true;
             } elseif ($productId > 0 && ($sendPush || ($prevStock !== null && $prevStock === 0 && $stock > 0))) {
                 $nTitle = $customTitle !== '' ? $customTitle : ('Stock Updated: ' . $name);
                 $nBody  = $customBody !== '' ? $customBody : ($stock . ' units now available at ' . $vendor['name'] . ' for ' . formatINR($price) . '!');
                 $nIns->execute([$activeVendorId, 'stock_update', $nTitle, $nBody, $prodTarget]);
+                $pushedAny = true;
+            }
+
+            if ($pushedAny) {
+                sendWebPushToVendor($pdo, $activeVendorId);
             }
         } catch (Throwable $e) {
             // Do not block product save if notifications table is unavailable
@@ -480,7 +489,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
         if ($nTitle !== '' && $nBody !== '') {
             $ins = $pdo->prepare('INSERT INTO store_notifications (vendor_id, notif_type, title, body, target_url, is_active) VALUES (?, ?, ?, ?, ?, 1)');
             $ins->execute([$activeVendorId, $nType, $nTitle, $nBody, $nUrl]);
-            setFlash('success', 'Push notification pushed to subscribed buyer devices!');
+            $bgSent = sendWebPushToVendor($pdo, $activeVendorId);
+            setFlash('success', 'Push notification sent!' . ($bgSent > 0 ? " ({$bgSent} background device push" . ($bgSent === 1 ? '' : 'es') . ' delivered)' : ''));
         } else {
             setFlash('danger', 'Please enter both a notification title and message.');
         }

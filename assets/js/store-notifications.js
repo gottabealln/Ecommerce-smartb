@@ -102,6 +102,17 @@
         return String(str || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
     }
 
+    function urlBase64ToUint8Array(base64String) {
+        const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+        const base64  = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const rawData = window.atob(base64);
+        const output  = new Uint8Array(rawData.length);
+        for (let i = 0; i < rawData.length; ++i) {
+            output[i] = rawData.charCodeAt(i);
+        }
+        return output;
+    }
+
     async function subscribeToStore() {
         if (!('Notification' in window)) {
             alert('Your browser does not support device notifications.');
@@ -117,6 +128,33 @@
             return false;
         }
 
+        // Subscribe to real background Web Push via PushManager + VAPID public key
+        let pushEndpoint = '';
+        let pushP256dh   = '';
+        let pushAuth     = '';
+        try {
+            if ('serviceWorker' in navigator && 'PushManager' in window) {
+                const reg = await navigator.serviceWorker.ready;
+                const keyResp = await fetch('api/notifications.php?action=vapid_public_key', { cache: 'no-store' });
+                const keyData = await keyResp.json();
+                if (keyData.ok && keyData.public_key) {
+                    let sub = await reg.pushManager.getSubscription();
+                    if (!sub) {
+                        sub = await reg.pushManager.subscribe({
+                            userVisibleOnly: true,
+                            applicationServerKey: urlBase64ToUint8Array(keyData.public_key),
+                        });
+                    }
+                    const subJson = sub.toJSON();
+                    pushEndpoint  = subJson.endpoint || '';
+                    pushP256dh    = (subJson.keys && subJson.keys.p256dh) || '';
+                    pushAuth      = (subJson.keys && subJson.keys.auth) || '';
+                }
+            }
+        } catch (pushErr) {
+            console.warn('Background PushManager subscribe fallback:', pushErr);
+        }
+
         try {
             const resp = await fetch('api/notifications.php', {
                 method: 'POST',
@@ -125,6 +163,9 @@
                     vendor_id: vendorId,
                     subscriber_token: getDeviceToken(),
                     device_label: getDeviceLabel(),
+                    push_endpoint: pushEndpoint,
+                    push_p256dh: pushP256dh,
+                    push_auth: pushAuth,
                 }),
             });
             const data = await resp.json();
@@ -137,10 +178,17 @@
                 updateBellButtons(true);
                 await showDeviceNotification(
                     `Alerts Enabled for ${storeName}`,
-                    'You will now get instant notifications for new products, restocks & categories!',
+                    data.background_push
+                        ? 'Background push active! You will receive alerts even when the app is closed.'
+                        : 'You will now get instant notifications for new products, restocks & categories!',
                     `index.php?store=${encodeURIComponent(storeSlug)}`
                 );
-                showInPageToast(`Subscribed to ${storeName}`, 'You will receive device alerts whenever new products, stock, or categories drop.');
+                showInPageToast(
+                    `Subscribed to ${storeName}`,
+                    data.background_push
+                        ? 'Background device push enabled — alerts will arrive even when the app is closed!'
+                        : 'You will receive device alerts whenever new products, stock, or categories drop.'
+                );
                 return true;
             }
         } catch (err) {

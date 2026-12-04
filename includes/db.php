@@ -272,6 +272,9 @@ function initSQLiteIfNeeded(PDO $pdo): void {
             vendor_id INTEGER NOT NULL,
             subscriber_token TEXT NOT NULL,
             device_label TEXT NOT NULL DEFAULT 'Web Browser',
+            push_endpoint TEXT,
+            push_p256dh TEXT NOT NULL DEFAULT '',
+            push_auth TEXT NOT NULL DEFAULT '',
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             UNIQUE (vendor_id, subscriber_token),
             FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE

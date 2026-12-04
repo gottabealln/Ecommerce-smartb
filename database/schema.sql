@@ -221,6 +221,9 @@ CREATE TABLE IF NOT EXISTS `notification_subscribers` (
     `vendor_id` INT UNSIGNED NOT NULL,
     `subscriber_token` VARCHAR(120) NOT NULL,
     `device_label` VARCHAR(120) NOT NULL DEFAULT 'Web Browser',
+    `push_endpoint` TEXT NULL,
+    `push_p256dh` VARCHAR(255) NOT NULL DEFAULT '',
+    `push_auth` VARCHAR(120) NOT NULL DEFAULT '',
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY `uq_ns_vendor_token` (`vendor_id`, `subscriber_token`),
     CONSTRAINT `fk_ns_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE
