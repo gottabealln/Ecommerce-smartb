@@ -73,6 +73,10 @@ $storeQ  = urlencode($vendor['subdomain']);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $initialCategory !== 'All' ? h($initialCategory) . ' — ' : 'All Products — ' ?><?= h($vendor['name']) ?></title>
+    <link rel="manifest" href="manifest.php?store=<?= $storeQ ?>">
+    <meta name="theme-color" content="<?= h($vendor['theme_primary'] ?? '#003B95') ?>">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
@@ -377,9 +381,12 @@ $storeQ  = urlencode($vendor['subdomain']);
         window.SMARTB_PRODUCTS   = <?= json_encode($productsJson, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         window.SMARTB_VENDOR_ID  = <?= (int)$vendor['id'] ?>;
         window.SMARTB_STORE_SLUG = <?= json_encode($vendor['subdomain']) ?>;
+        window.SMARTB_STORE_NAME = <?= json_encode($vendor['name']) ?>;
     </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="assets/js/storefront.js"></script>
+    <script src="assets/js/pwa-install.js"></script>
+    <script src="assets/js/store-notifications.js?v=1"></script>
     <?php if ($initialCategory !== 'All'): ?>
     <script>
         // Trigger initial category filter when coming from categories.php

@@ -201,3 +201,27 @@ CREATE TABLE IF NOT EXISTS `order_items` (
     INDEX `idx_oi_order` (`order_id`),
     CONSTRAINT `fk_oi_order` FOREIGN KEY (`order_id`) REFERENCES `orders`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `store_notifications` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `vendor_id` INT UNSIGNED NOT NULL,
+    `notif_type` ENUM('new_product','stock_update','new_category','custom') NOT NULL DEFAULT 'new_product',
+    `title` VARCHAR(180) NOT NULL,
+    `body` TEXT NOT NULL,
+    `target_url` VARCHAR(255) NOT NULL DEFAULT '',
+    `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_sn_vendor` (`vendor_id`, `id`),
+    CONSTRAINT `fk_sn_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `notification_subscribers` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `vendor_id` INT UNSIGNED NOT NULL,
+    `subscriber_token` VARCHAR(120) NOT NULL,
+    `device_label` VARCHAR(120) NOT NULL DEFAULT 'Web Browser',
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY `uq_ns_vendor_token` (`vendor_id`, `subscriber_token`),
+    CONSTRAINT `fk_ns_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

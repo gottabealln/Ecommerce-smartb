@@ -61,6 +61,10 @@ $storeQ  = urlencode($vendor['subdomain']);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Categories — <?= h($vendor['name']) ?></title>
+    <link rel="manifest" href="manifest.php?store=<?= $storeQ ?>">
+    <meta name="theme-color" content="<?= h($vendor['theme_primary'] ?? '#003B95') ?>">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">

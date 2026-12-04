@@ -25,7 +25,7 @@ if (!$vendor) {
 }
 
 $tab = $_GET['tab'] ?? 'store';
-if (!in_array($tab, ['store', 'products', 'orders', 'analytics', 'support'], true)) {
+if (!in_array($tab, ['store', 'products', 'orders', 'analytics', 'notifications', 'support'], true)) {
     $tab = 'store';
 }
 
@@ -176,6 +176,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
         $realPrice     = (float)($_POST['real_price'] ?? 0);
         $offerInput    = trim($_POST['offer_price'] ?? '');
         $offerPrice    = $offerInput !== '' ? (float)$offerInput : null;
+
+        // Check existing categories & previous stock before saving for automatic alerts
+        $catChkStmt = $pdo->prepare('SELECT DISTINCT LOWER(category) FROM products WHERE vendor_id = ?');
+        $catChkStmt->execute([$activeVendorId]);
+        $existingStoreCats = $catChkStmt->fetchAll(PDO::FETCH_COLUMN);
+        $isNewCategory     = !in_array(strtolower($category), $existingStoreCats, true);
+        $prevStock         = null;
+        if ($productId > 0) {
+            $psStmt = $pdo->prepare('SELECT stock FROM products WHERE id = ? AND vendor_id = ? LIMIT 1');
+            $psStmt->execute([$productId, $activeVendorId]);
+            $psRow = $psStmt->fetch();
+            if ($psRow) $prevStock = (int)$psRow['stock'];
+        }
 
         // Dynamic Real Price (MRP) vs Offer Price mapping
         if ($offerPrice !== null && $offerPrice > 0 && $offerPrice < $realPrice) {
@@ -334,6 +347,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
             logSellerActivity($pdo, $activeVendorId, 'product_create', 'Added new product "' . $name . '"', 'Category: ' . $category . ' · Price: ' . formatINR($price) . ' · Stock: ' . $stock);
         }
 
+        // Push Notifications for New Category, New Product, or Stock Update
+        try {
+            $nIns        = $pdo->prepare('INSERT INTO store_notifications (vendor_id, notif_type, title, body, target_url, is_active) VALUES (?, ?, ?, ?, ?, 1)');
+            $storeSlugQ  = urlencode($vendor['subdomain']);
+            $prodTarget  = !empty($savedProductId) ? ('product.php?id=' . (int)$savedProductId . '&store=' . $storeSlugQ) : ('products.php?store=' . $storeSlugQ);
+            $sendPush    = !empty($_POST['send_push_notif']);
+            $customTitle = trim($_POST['notif_title'] ?? '');
+            $customBody  = trim($_POST['notif_body'] ?? '');
+
+            if ($isNewCategory) {
+                $nIns->execute([
+                    $activeVendorId,
+                    'new_category',
+                    'New Category: ' . $category . ' at ' . $vendor['name'],
+                    'Explore our brand new ' . $category . ' collection — starting with ' . $name . '!',
+                    'products.php?store=' . $storeSlugQ . '&category=' . urlencode($category),
+                ]);
+            }
+
+            if ($productId === 0 && $sendPush) {
+                $nTitle = $customTitle !== '' ? $customTitle : ('New Drop: ' . $name);
+                $nBody  = $customBody !== '' ? $customBody : ('Just added at ' . $vendor['name'] . ' for ' . formatINR($price) . '. Tap to shop now!');
+                $nIns->execute([$activeVendorId, 'new_product', $nTitle, $nBody, $prodTarget]);
+            } elseif ($productId > 0 && ($sendPush || ($prevStock !== null && $prevStock === 0 && $stock > 0))) {
+                $nTitle = $customTitle !== '' ? $customTitle : ('Stock Updated: ' . $name);
+                $nBody  = $customBody !== '' ? $customBody : ($stock . ' units now available at ' . $vendor['name'] . ' for ' . formatINR($price) . '!');
+                $nIns->execute([$activeVendorId, 'stock_update', $nTitle, $nBody, $prodTarget]);
+            }
+        } catch (Throwable $e) {
+            // Do not block product save if notifications table is unavailable
+        }
+
         redirectAdmin('products', $activeVendorId);
     }
 
@@ -422,6 +467,69 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
         }
         redirectAdmin('orders', $activeVendorId);
     }
+
+    // 6. SEND CUSTOM PUSH NOTIFICATION
+    if ($action === 'send_custom_notification') {
+        $nType  = $_POST['notif_type'] ?? 'custom';
+        $nTitle = trim($_POST['title'] ?? '');
+        $nBody  = trim($_POST['body'] ?? '');
+        $nUrl   = trim($_POST['target_url'] ?? '') ?: ('index.php?store=' . urlencode($vendor['subdomain']));
+        if (!in_array($nType, ['new_product', 'stock_update', 'new_category', 'custom'], true)) {
+            $nType = 'custom';
+        }
+        if ($nTitle !== '' && $nBody !== '') {
+            $ins = $pdo->prepare('INSERT INTO store_notifications (vendor_id, notif_type, title, body, target_url, is_active) VALUES (?, ?, ?, ?, ?, 1)');
+            $ins->execute([$activeVendorId, $nType, $nTitle, $nBody, $nUrl]);
+            setFlash('success', 'Push notification pushed to subscribed buyer devices!');
+        } else {
+            setFlash('danger', 'Please enter both a notification title and message.');
+        }
+        redirectAdmin('notifications', $activeVendorId);
+    }
+
+    // 7. MODIFY EXISTING NOTIFICATION
+    if ($action === 'edit_notification') {
+        $nId     = (int)($_POST['notif_id'] ?? 0);
+        $nType   = $_POST['notif_type'] ?? 'custom';
+        $nTitle  = trim($_POST['title'] ?? '');
+        $nBody   = trim($_POST['body'] ?? '');
+        $nUrl    = trim($_POST['target_url'] ?? '');
+        $nActive = !empty($_POST['is_active']) ? 1 : 0;
+        if (!in_array($nType, ['new_product', 'stock_update', 'new_category', 'custom'], true)) {
+            $nType = 'custom';
+        }
+        if ($nId > 0 && $nTitle !== '' && $nBody !== '') {
+            $upd = $pdo->prepare('UPDATE store_notifications SET notif_type = ?, title = ?, body = ?, target_url = ?, is_active = ? WHERE id = ? AND vendor_id = ?');
+            $upd->execute([$nType, $nTitle, $nBody, $nUrl, $nActive, $nId, $activeVendorId]);
+            setFlash('success', 'Notification updated successfully.');
+        }
+        redirectAdmin('notifications', $activeVendorId);
+    }
+
+    // 8. DELETE NOTIFICATION
+    if ($action === 'delete_notification') {
+        $nId = (int)($_POST['notif_id'] ?? 0);
+        if ($nId > 0) {
+            $pdo->prepare('DELETE FROM store_notifications WHERE id = ? AND vendor_id = ?')->execute([$nId, $activeVendorId]);
+            setFlash('success', 'Notification deleted.');
+        }
+        redirectAdmin('notifications', $activeVendorId);
+    }
+}
+
+// Fetch notifications & subscriber count
+$storeNotifications = [];
+$subscriberCount    = 0;
+try {
+    $scStmt = $pdo->prepare('SELECT COUNT(*) FROM notification_subscribers WHERE vendor_id = ?');
+    $scStmt->execute([$activeVendorId]);
+    $subscriberCount = (int)$scStmt->fetchColumn();
+
+    $snStmt = $pdo->prepare('SELECT * FROM store_notifications WHERE vendor_id = ? ORDER BY id DESC LIMIT 40');
+    $snStmt->execute([$activeVendorId]);
+    $storeNotifications = $snStmt->fetchAll();
+} catch (Throwable $e) {
+    // Notifications tables unavailable
 }
 
 // Fetch vendor orders for Orders tab, badges & Analytics
@@ -575,6 +683,11 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                         <i class="bi bi-graph-up-arrow"></i>Analytics
                     </a>
                 <?php endif; ?>
+                <a href="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?>"
+                   class="studio-tab-btn <?= $tab === 'notifications' ? 'active' : '' ?>">
+                    <i class="bi bi-bell-fill"></i>Alerts
+                    <span class="badge rounded-pill <?= $tab === 'notifications' ? 'bg-white text-dark' : 'bg-light text-dark' ?>"><?= count($storeNotifications) ?></span>
+                </a>
                 <a href="index.php?tab=support&vendor_id=<?= $activeVendorId ?>"
                    class="studio-tab-btn <?= $tab === 'support' ? 'active' : '' ?>">
                     <i class="bi bi-chat-dots-fill"></i>Support
@@ -1203,6 +1316,177 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                     </div>
                 </div>
             <?php endif; ?>
+        <?php elseif ($tab === 'notifications'):
+            $nTypeBadges = [
+                'new_product'  => ['label' => 'New Product',  'bg' => '#EBF2FF', 'color' => '#003B95'],
+                'stock_update' => ['label' => 'Stock Update', 'bg' => '#ECFDF5', 'color' => '#047857'],
+                'new_category' => ['label' => 'New Category', 'bg' => '#FFF2E6', 'color' => '#C2410C'],
+                'custom'       => ['label' => 'Broadcast',    'bg' => '#F3E8FF', 'color' => '#7C3AED'],
+            ];
+        ?>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                <div>
+                    <h1 class="h4 fw-bold mb-1">Buyer Push Notifications</h1>
+                    <p class="text-muted small mb-0">Send instant device alerts for new products, stock restocks, and new categories — or modify any existing notification.</p>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge rounded-pill px-3 py-2" style="background:#ECFDF5;color:#047857;">
+                        <i class="bi bi-phone-vibrate-fill me-1"></i><?= $subscriberCount ?> Subscribed <?= $subscriberCount === 1 ? 'Device' : 'Devices' ?>
+                    </span>
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <!-- Left: Send New Push Notification -->
+                <div class="col-12 col-lg-5">
+                    <div class="studio-card p-4">
+                        <h2 class="h6 fw-bold mb-3"><i class="bi bi-send-fill text-primary me-2"></i>Send Push Notification</h2>
+                        <form method="POST" action="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?>">
+                            <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                            <input type="hidden" name="action" value="send_custom_notification">
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Alert Type</label>
+                                <select name="notif_type" class="form-select rounded-3">
+                                    <option value="new_product">New Product Drop</option>
+                                    <option value="stock_update">Stock Restock Update</option>
+                                    <option value="new_category">New Category Added</option>
+                                    <option value="custom">Custom Offer / Announcement</option>
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Notification Title *</label>
+                                <input type="text" name="title" class="form-control rounded-3" required placeholder="e.g. Back in Stock: Oversized Hoodie!">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Message Body *</label>
+                                <textarea name="body" rows="3" class="form-control rounded-3" required placeholder="Tell buyers what just arrived or was restocked..."></textarea>
+                            </div>
+                            <div class="mb-4">
+                                <label class="form-label small fw-semibold">Link URL (Optional)</label>
+                                <input type="text" name="target_url" class="form-control rounded-3" placeholder="products.php?store=<?= h($vendor['subdomain']) ?>">
+                            </div>
+                            <button type="submit" class="btn btn-gv-primary w-100 py-2">
+                                <i class="bi bi-bell-fill me-1"></i>Send to Subscribed Devices
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Right: Modify / Manage Sent Notifications -->
+                <div class="col-12 col-lg-7">
+                    <div class="studio-card p-4">
+                        <h2 class="h6 fw-bold mb-3"><i class="bi bi-clock-history text-primary me-2"></i>Sent &amp; Active Notifications (<?= count($storeNotifications) ?>)</h2>
+                        <?php if (empty($storeNotifications)): ?>
+                            <p class="text-muted small mb-0">No notifications sent yet. Add a product or send a custom alert on the left.</p>
+                        <?php else: ?>
+                            <div class="d-flex flex-column gap-3">
+                                <?php foreach ($storeNotifications as $sn):
+                                    $tb = $nTypeBadges[$sn['notif_type']] ?? $nTypeBadges['custom'];
+                                    $nPayload = [
+                                        'id'         => (int)$sn['id'],
+                                        'notif_type' => $sn['notif_type'],
+                                        'title'      => $sn['title'],
+                                        'body'       => $sn['body'],
+                                        'target_url' => $sn['target_url'],
+                                        'is_active'  => !empty($sn['is_active']) ? 1 : 0,
+                                    ];
+                                ?>
+                                    <div class="p-3 rounded-4 border" style="background:#FAFBFD;">
+                                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-1">
+                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                <span class="badge rounded-pill" style="background:<?= $tb['bg'] ?>;color:<?= $tb['color'] ?>;"><?= h($tb['label']) ?></span>
+                                                <?php if (empty($sn['is_active'])): ?>
+                                                    <span class="badge rounded-pill bg-secondary-subtle text-secondary">Paused</span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <span class="text-muted" style="font-size:0.72rem;"><?= !empty($sn['created_at']) ? date('d M Y, h:i A', strtotime($sn['created_at'])) : '' ?></span>
+                                        </div>
+                                        <div class="fw-bold small text-dark mb-1"><?= h($sn['title']) ?></div>
+                                        <div class="small text-muted mb-2"><?= h($sn['body']) ?></div>
+                                        <div class="d-flex justify-content-end gap-2">
+                                            <button type="button"
+                                                    class="btn btn-gv-soft btn-sm py-1 px-3 edit-notif-btn"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#editNotifModal"
+                                                    data-notif='<?= h(json_encode($nPayload, JSON_UNESCAPED_SLASHES)) ?>'>
+                                                <i class="bi bi-pencil-square me-1"></i>Modify
+                                            </button>
+                                            <form method="POST" action="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?>" onsubmit="return confirm('Delete this notification?');">
+                                                <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                                                <input type="hidden" name="action" value="delete_notification">
+                                                <input type="hidden" name="notif_id" value="<?= (int)$sn['id'] ?>">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-2.5">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal: Modify Notification -->
+            <div class="modal fade" id="editNotifModal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg" style="border-radius: 20px;">
+                        <div class="modal-header border-0 pb-0">
+                            <h5 class="modal-title fw-bold">Modify Notification</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <form method="POST" action="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?>">
+                                <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                                <input type="hidden" name="action" value="edit_notification">
+                                <input type="hidden" name="notif_id" id="editNotifId" value="">
+
+                                <div class="mb-3">
+                                    <label class="form-label small fw-semibold">Alert Type</label>
+                                    <select name="notif_type" id="editNotifType" class="form-select rounded-3">
+                                        <option value="new_product">New Product Drop</option>
+                                        <option value="stock_update">Stock Restock Update</option>
+                                        <option value="new_category">New Category Added</option>
+                                        <option value="custom">Custom Offer / Announcement</option>
+                                    </select>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label small fw-semibold">Title *</label>
+                                    <input type="text" name="title" id="editNotifTitle" class="form-control rounded-3" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label small fw-semibold">Message *</label>
+                                    <textarea name="body" id="editNotifBody" rows="3" class="form-control rounded-3" required></textarea>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label small fw-semibold">Target URL</label>
+                                    <input type="text" name="target_url" id="editNotifUrl" class="form-control rounded-3">
+                                </div>
+                                <div class="form-check form-switch mb-4">
+                                    <input class="form-check-input" type="checkbox" role="switch" name="is_active" id="editNotifActive" value="1">
+                                    <label class="form-check-label small fw-semibold" for="editNotifActive">Active (Deliver to buyers)</label>
+                                </div>
+                                <button type="submit" class="btn btn-gv-primary w-100 py-2">Save Notification Changes</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <script>
+                document.querySelectorAll('.edit-notif-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const n = JSON.parse(btn.dataset.notif);
+                        document.getElementById('editNotifId').value       = n.id;
+                        document.getElementById('editNotifType').value     = n.notif_type;
+                        document.getElementById('editNotifTitle').value    = n.title;
+                        document.getElementById('editNotifBody').value     = n.body;
+                        document.getElementById('editNotifUrl').value      = n.target_url || '';
+                        document.getElementById('editNotifActive').checked = Boolean(n.is_active);
+                    });
+                });
+            </script>
         <?php elseif ($tab === 'support'): ?>
             <div class="studio-card overflow-hidden mx-auto" style="max-width: 820px;">
                 <div class="p-3 p-md-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background:#FAFBFD;">
@@ -1354,6 +1638,20 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                         <input class="form-check-input" type="checkbox" role="switch" name="is_new_arrival" id="drawerIsNewArrival" value="1">
                         <label class="form-check-label small fw-semibold" for="drawerIsNewArrival">Add to New Arrivals tab</label>
                     </div>
+                </div>
+
+                <div class="mb-3 p-3 rounded-3 border" style="background:#FFF9F2;border-color:#FED7AA !important;">
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" role="switch" name="send_push_notif" id="drawerSendPush" value="1" checked>
+                        <label class="form-check-label small fw-bold" for="drawerSendPush">
+                            <i class="bi bi-bell-fill me-1" style="color:#FF7A00;"></i>Push Notification to Subscribed Buyers
+                        </label>
+                    </div>
+                    <input type="text" name="notif_title" id="drawerNotifTitle" class="form-control form-control-sm rounded-3 mb-2"
+                           placeholder="Custom alert title (leave blank for auto title)">
+                    <input type="text" name="notif_body" id="drawerNotifBody" class="form-control form-control-sm rounded-3"
+                           placeholder="Custom alert message (leave blank for auto message)">
+                    <div class="form-text" style="font-size:0.71rem;">New categories &amp; back-in-stock updates also trigger automatic buyer alerts.</div>
                 </div>
 
                 <div class="mb-4">

@@ -205,7 +205,7 @@ $productsJson = array_map(static function (array $p): array {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
     <!-- Storefront Theme -->
-    <link href="assets/css/storefront.css?v=20261204c" rel="stylesheet">
+    <link href="assets/css/storefront.css?v=20261204d" rel="stylesheet">
     <?= renderVendorThemeStyle($vendor) ?>
 </head>
 <body>
@@ -244,6 +244,9 @@ $productsJson = array_map(static function (array $p): array {
                             <i class="bi bi-shop-window me-1 text-warning"></i><?= h($vendor['business_type'] ?: 'Online Store') ?>
                         </span>
                         <div class="d-flex align-items-center gap-1 gap-sm-2 flex-shrink-0">
+                            <button type="button" class="cover-glass-pill border-0 d-inline-flex align-items-center" data-store-notify-btn title="Enable Store Notifications" aria-label="Store Notifications">
+                                <i class="bi bi-bell"></i>
+                            </button>
                             <a href="track.php?store=<?= urlencode($vendor['subdomain']) ?>" class="cover-glass-pill text-decoration-none" title="Track Order">
                                 <i class="bi bi-truck"></i><span class="d-none d-md-inline ms-1">Track</span>
                             </a>
@@ -271,7 +274,7 @@ $productsJson = array_map(static function (array $p): array {
                 ?>
                 <div class="business-profile-body">
                     <div class="d-flex flex-column flex-sm-row align-items-start gap-3 gap-md-4">
-                        <div class="d-flex align-items-end justify-content-between w-100 d-sm-block" style="width: auto;">
+                        <div class="hero-avatar-row d-flex align-items-end justify-content-between d-sm-block">
                             <div class="seller-hero-avatar">
                                 <?php if ($logoUrl): ?>
                                     <img src="<?= h($logoUrl) ?>" alt="<?= h($vendor['name']) ?> logo">
@@ -1099,9 +1102,11 @@ $productsJson = array_map(static function (array $p): array {
         window.SMARTB_PRODUCTS   = <?= json_encode($productsJson, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         window.SMARTB_VENDOR_ID  = <?= (int)($vendor['id'] ?? 0) ?>;
         window.SMARTB_STORE_SLUG = <?= json_encode($vendor['subdomain'] ?? '') ?>;
+        window.SMARTB_STORE_NAME = <?= json_encode($vendor['name'] ?? '') ?>;
     </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="assets/js/storefront.js"></script>
     <script src="assets/js/pwa-install.js"></script>
+    <script src="assets/js/store-notifications.js?v=1"></script>
 </body>
 </html>

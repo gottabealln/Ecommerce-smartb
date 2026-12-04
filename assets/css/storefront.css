@@ -1299,3 +1299,15 @@ h1, h2, h3, h4, h5 {
         font-size: 0.84rem;
     }
 }
+
+/* Hero Avatar Wrapper: full width only on mobile so desktop title sits right beside logo */
+.hero-avatar-row {
+    width: 100%;
+}
+
+@media (min-width: 576px) {
+    .hero-avatar-row {
+        width: auto;
+        flex: 0 0 auto;
+    }
+}

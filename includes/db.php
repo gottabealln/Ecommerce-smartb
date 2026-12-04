@@ -253,6 +253,29 @@ function initSQLiteIfNeeded(PDO $pdo): void {
             image_path TEXT NOT NULL DEFAULT '',
             FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS store_notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            vendor_id INTEGER NOT NULL,
+            notif_type TEXT NOT NULL DEFAULT 'new_product',
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            target_url TEXT NOT NULL DEFAULT '',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS notification_subscribers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            vendor_id INTEGER NOT NULL,
+            subscriber_token TEXT NOT NULL,
+            device_label TEXT NOT NULL DEFAULT 'Web Browser',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (vendor_id, subscriber_token),
+            FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
+        );
     ");
 
     if ((int)$pdo->query('SELECT COUNT(*) FROM buyers')->fetchColumn() === 0) {
