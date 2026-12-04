@@ -113,10 +113,10 @@ $token = csrf_token();
                 </a>
 
                 <div class="d-none d-lg-flex align-items-center gap-2">
-                    <a href="#how-it-works" class="smartb-nav-link text-nowrap">How It Works</a>
-                    <a href="#features" class="smartb-nav-link text-nowrap">Features</a>
-                    <a href="#faq" class="smartb-nav-link text-nowrap">FAQ</a>
-                    <a href="index.php?store=nordiccraft" class="smartb-nav-link text-nowrap">Demo Store</a>
+                    <a href="how-it-works.php" class="smartb-nav-link text-nowrap">How It Works</a>
+                    <a href="features.php" class="smartb-nav-link text-nowrap">Features</a>
+                    <a href="faq.php" class="smartb-nav-link text-nowrap">FAQ</a>
+                    <a href="index.php?store=crimsonwear" class="smartb-nav-link text-nowrap">Demo Store</a>
                 </div>
 
                 <div class="d-flex align-items-center gap-1 gap-sm-2 flex-shrink-0">
@@ -515,9 +515,10 @@ $token = csrf_token();
                 <span>Multi-Vendor E-Commerce Platform</span>
             </div>
             <div class="d-flex gap-3 flex-wrap">
-                <a href="#how-it-works" class="text-decoration-none text-muted">How It Works</a>
-                <a href="#features" class="text-decoration-none text-muted">Features</a>
-                <a href="index.php?store=nordiccraft" class="text-decoration-none text-muted">Demo Store</a>
+                <a href="how-it-works.php" class="text-decoration-none text-muted">How It Works</a>
+                <a href="features.php" class="text-decoration-none text-muted">Features</a>
+                <a href="faq.php" class="text-decoration-none text-muted">FAQ</a>
+                <a href="index.php?store=crimsonwear" class="text-decoration-none text-muted">Demo Store</a>
                 <a href="superadmin/login.php" class="text-decoration-none text-muted"><i class="bi bi-shield-lock me-1"></i>Super Admin</a>
             </div>
         </div>
