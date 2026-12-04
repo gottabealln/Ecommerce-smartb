@@ -74,6 +74,16 @@ function initSQLiteIfNeeded(PDO $pdo): void {
             theme_primary TEXT NOT NULL DEFAULT '#003B95',
             theme_accent TEXT NOT NULL DEFAULT '#FF7A00',
             verified INTEGER NOT NULL DEFAULT 1,
+            plan_tier TEXT NOT NULL DEFAULT 'starter',
+            billing_cycle TEXT NOT NULL DEFAULT 'monthly',
+            plan_price REAL NOT NULL DEFAULT 499.00,
+            status TEXT NOT NULL DEFAULT 'active',
+            can_analytics INTEGER NOT NULL DEFAULT 0,
+            can_video INTEGER NOT NULL DEFAULT 0,
+            can_custom_domain INTEGER NOT NULL DEFAULT 0,
+            can_unlimited_products INTEGER NOT NULL DEFAULT 0,
+            can_multi_staff INTEGER NOT NULL DEFAULT 0,
+            can_zero_fees INTEGER NOT NULL DEFAULT 0,
             rating REAL NOT NULL DEFAULT 4.9,
             reviews_count INTEGER NOT NULL DEFAULT 0,
             orders_fulfilled TEXT NOT NULL DEFAULT '0',
@@ -142,7 +152,121 @@ function initSQLiteIfNeeded(PDO $pdo): void {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS platform_plans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tier_key TEXT NOT NULL UNIQUE,
+            label TEXT NOT NULL,
+            subtitle TEXT NOT NULL DEFAULT '',
+            monthly_price REAL NOT NULL DEFAULT 499.00,
+            yearly_price REAL NOT NULL DEFAULT 399.00,
+            is_popular INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS platform_offers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            discount_type TEXT NOT NULL DEFAULT 'percent',
+            discount_value REAL NOT NULL DEFAULT 10.00,
+            applicable_tier TEXT NOT NULL DEFAULT 'all',
+            expires_at TEXT,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            show_banner INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS support_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            vendor_id INTEGER NOT NULL,
+            sender_role TEXT NOT NULL,
+            message TEXT NOT NULL,
+            is_read INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS seller_activity_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            vendor_id INTEGER NOT NULL,
+            action_type TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            details TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS buyers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            phone TEXT NOT NULL DEFAULT '',
+            password_hash TEXT NOT NULL,
+            address_line TEXT NOT NULL DEFAULT '',
+            city TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL DEFAULT '',
+            pincode TEXT NOT NULL DEFAULT '',
+            landmark TEXT NOT NULL DEFAULT '',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_code TEXT NOT NULL UNIQUE,
+            vendor_id INTEGER NOT NULL,
+            buyer_id INTEGER,
+            buyer_name TEXT NOT NULL,
+            buyer_email TEXT NOT NULL DEFAULT '',
+            buyer_phone TEXT NOT NULL DEFAULT '',
+            shipping_address TEXT NOT NULL,
+            city TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL DEFAULT '',
+            pincode TEXT NOT NULL DEFAULT '',
+            payment_method TEXT NOT NULL DEFAULT 'cod',
+            total_amount REAL NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'placed',
+            courier_name TEXT NOT NULL DEFAULT '',
+            tracking_number TEXT NOT NULL DEFAULT '',
+            tracking_note TEXT NOT NULL DEFAULT '',
+            shipped_at TEXT,
+            delivered_at TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE,
+            FOREIGN KEY (buyer_id) REFERENCES buyers(id) ON DELETE SET NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS order_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER NOT NULL,
+            product_id INTEGER,
+            product_name TEXT NOT NULL,
+            unit_price REAL NOT NULL DEFAULT 0,
+            quantity INTEGER NOT NULL DEFAULT 1,
+            image_path TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+        );
     ");
+
+    if ((int)$pdo->query('SELECT COUNT(*) FROM buyers')->fetchColumn() === 0) {
+        $bIns = $pdo->prepare('INSERT INTO buyers (name, email, phone, password_hash, address_line, city, state, pincode, landmark) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $bIns->execute(['Aarav Menon', 'buyer@smartb.com', '+91 98450 22334', password_hash('buyer123', PASSWORD_DEFAULT), 'Flat 402, Palm Grove Residency, Indiranagar 12th Main', 'Bengaluru', 'Karnataka', '560038', 'Near Metro Station']);
+    }
+
+    if ((int)$pdo->query('SELECT COUNT(*) FROM platform_plans')->fetchColumn() === 0) {
+        $plIns = $pdo->prepare('INSERT INTO platform_plans (tier_key, label, subtitle, monthly_price, yearly_price, is_popular) VALUES (?, ?, ?, ?, ?, ?)');
+        $plIns->execute(['starter', 'Starter', 'Everything you need to launch your first online storefront.', 499.00, 399.00, 0]);
+        $plIns->execute(['growth', 'Growth', 'For growing brands scaling catalogs, offers & analytics.', 1299.00, 999.00, 1]);
+        $plIns->execute(['pro', 'Pro Brand', 'Full white-label power with multi-staff & zero fees.', 2999.00, 2399.00, 0]);
+    }
+
+    if ((int)$pdo->query('SELECT COUNT(*) FROM platform_offers')->fetchColumn() === 0) {
+        $ofIns = $pdo->prepare('INSERT INTO platform_offers (code, title, discount_type, discount_value, applicable_tier, expires_at, is_active, show_banner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $ofIns->execute(['LAUNCH20', 'Festive Launch Offer — 20% Off All Plans', 'percent', 20.00, 'all', date('Y-m-d', strtotime('+30 days')), 1, 1]);
+        $ofIns->execute(['GROW500', 'Flat ₹500 Off on Growth Annual', 'flat', 500.00, 'growth', date('Y-m-d', strtotime('+45 days')), 1, 0]);
+    }
 
     if ((int)$pdo->query('SELECT COUNT(*) FROM vendors')->fetchColumn() > 0) {
         return;
@@ -153,11 +277,13 @@ function initSQLiteIfNeeded(PDO $pdo): void {
     $vIns = $pdo->prepare('
         INSERT INTO vendors (
             subdomain, name, business_type, tagline, bio, logo_path, banner_path,
-            logo_initials, theme_primary, theme_accent, verified, rating,
-            reviews_count, orders_fulfilled, location, address, response_time,
+            logo_initials, theme_primary, theme_accent, verified,
+            plan_tier, billing_cycle, plan_price, status,
+            can_analytics, can_video, can_custom_domain, can_unlimited_products, can_multi_staff, can_zero_fees,
+            rating, reviews_count, orders_fulfilled, location, address, response_time,
             business_hours, shipping_note, return_policy, contact_email,
             owner_email, password_hash, phone, whatsapp, instagram
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ');
 
     $pIns = $pdo->prepare('
@@ -167,13 +293,15 @@ function initSQLiteIfNeeded(PDO $pdo): void {
 
     $vrIns = $pdo->prepare('INSERT INTO vendor_reviews (vendor_id, reviewer_name, rating, comment) VALUES (?, ?, ?, ?)');
 
-    // 1. Nordic Craft Studio
+    // 1. Nordic Craft Studio (Pro Brand Yearly)
     $vIns->execute([
         'nordiccraft', 'Nordic Craft Studio', 'Design & Lifestyle Store',
         'Minimalist everyday carry, desk essentials & modern home objects.',
         'We design and curate tactile, long-lasting workspace and lifestyle pieces crafted in small batches with sustainable materials.',
         null, 'https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?auto=format&fit=crop&w=1600&q=80',
-        'NC', '#003B95', '#FF7A00', 4.9, 342, '2.4k+', 'Bengaluru, India',
+        'NC', '#003B95', '#FF7A00',
+        'pro', 'yearly', 2399.00, 'active', 1, 1, 1, 1, 1, 1,
+        4.9, 342, '2.4k+', 'Bengaluru, India',
         '42 Indiranagar 100ft Road, Bengaluru', 'Replies within 2 hrs', 'Mon - Sat, 10:00 AM - 8:00 PM',
         'Free shipping over ₹999', '14-day hassle-free returns', 'hello@nordiccraft.example.com',
         'seller@nordiccraft.com', $hash, '+91 98765 43210', '+919876543210', '@nordiccraftstudio'
@@ -185,13 +313,15 @@ function initSQLiteIfNeeded(PDO $pdo): void {
     $pIns->execute([$v1, 'Full-Grain Leather Tech Pouch', 'Accessories', 1399, null, 18, 'New', 'accent', 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=800&q=80', 'Structured vegetable-tanned leather cable & tech organizer.']);
     $vrIns->execute([$v1, 'Ananya Sharma', 5, 'Super fast delivery and gorgeous packaging! Everything arrived in mint condition.']);
 
-    // 2. Velvet Bean Roasters
+    // 2. Velvet Bean Roasters (Growth Monthly)
     $vIns->execute([
         'velvetbean', 'Velvet Bean Roasters', 'Specialty Coffee & Bakery',
         'Small-batch single-origin Arabica roasted fresh every Tuesday.',
         'Estate-grown Chikmagalur & Coorg coffee beans, pour-over brewers, and artisanal coffee gift boxes.',
         'uploads/store/velvetbean_logo.svg', 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1600&q=80',
-        'VB', '#14532D', '#D97706', 4.9, 128, '1.8k+', 'Kochi, Kerala',
+        'VB', '#14532D', '#D97706',
+        'growth', 'monthly', 1299.00, 'active', 1, 1, 1, 1, 0, 0,
+        4.9, 128, '1.8k+', 'Kochi, Kerala',
         '18 Panampilly Nagar, Kochi, Kerala', 'Replies within 1 hr', 'Daily, 8:00 AM - 9:00 PM',
         'Free shipping over ₹799', 'Freshness guarantee', 'brew@velvetbean.example.com',
         'seller@velvetbean.com', $hash, '+91 98470 11223', '+919847011223', '@velvetbeanroasters'
@@ -201,13 +331,15 @@ function initSQLiteIfNeeded(PDO $pdo): void {
     $pIns->execute([$v2, 'Gooseneck Matte Pour-Over Kettle', 'Brew Gear', 1899, 2499, 11, '-24%', 'sale', 'https://images.unsplash.com/photo-1517668808822-9ebb02f2a0e6?auto=format&fit=crop&w=800&q=80', 'Precision stainless-steel gooseneck kettle with built-in thermometer.']);
     $vrIns->execute([$v2, 'Nikhil K.', 5, 'The Malabar Gold aroma fills the entire kitchen! Freshly roasted date printed on the bag.']);
 
-    // 3. Crimson Street Studio
+    // 3. Crimson Street Studio (Starter Monthly)
     $vIns->execute([
         'crimsonwear', 'Crimson Street Studio', 'Urban Streetwear & Sneakers',
         'Heavyweight organic cotton drops & limited-edition essentials.',
         'Independent Indian streetwear label crafting 280 GSM oversized tees, structured caps, and utility bags.',
         'uploads/store/crimsonwear_logo.svg', 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1600&q=80',
-        'CW', '#881337', '#F43F5E', 4.8, 214, '3.1k+', 'Mumbai, Maharashtra',
+        'CW', '#881337', '#F43F5E',
+        'starter', 'monthly', 499.00, 'active', 0, 0, 0, 0, 0, 0,
+        4.8, 214, '3.1k+', 'Mumbai, Maharashtra',
         '14 Bandra West, Linking Road, Mumbai', 'Replies within 30 mins', 'Mon - Sun, 11:00 AM - 9:30 PM',
         'Free express shipping over ₹1,499', '7-day easy size exchange', 'drops@crimsonwear.example.com',
         'seller@crimsonwear.com', $hash, '+91 98201 55678', '+919820155678', '@crimsonstreetstudio'

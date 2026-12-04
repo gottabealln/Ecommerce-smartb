@@ -17,6 +17,16 @@ CREATE TABLE IF NOT EXISTS `vendors` (
     `theme_primary` VARCHAR(7) NOT NULL DEFAULT '#003B95',
     `theme_accent` VARCHAR(7) NOT NULL DEFAULT '#FF7A00',
     `verified` TINYINT(1) NOT NULL DEFAULT 1,
+    `plan_tier` ENUM('starter','growth','pro') NOT NULL DEFAULT 'starter',
+    `billing_cycle` ENUM('monthly','yearly') NOT NULL DEFAULT 'monthly',
+    `plan_price` DECIMAL(10,2) NOT NULL DEFAULT 499.00,
+    `status` ENUM('active','trial','suspended') NOT NULL DEFAULT 'active',
+    `can_analytics` TINYINT(1) NOT NULL DEFAULT 0,
+    `can_video` TINYINT(1) NOT NULL DEFAULT 0,
+    `can_custom_domain` TINYINT(1) NOT NULL DEFAULT 0,
+    `can_unlimited_products` TINYINT(1) NOT NULL DEFAULT 0,
+    `can_multi_staff` TINYINT(1) NOT NULL DEFAULT 0,
+    `can_zero_fees` TINYINT(1) NOT NULL DEFAULT 0,
     `rating` DECIMAL(2,1) NOT NULL DEFAULT 4.9,
     `reviews_count` INT UNSIGNED NOT NULL DEFAULT 0,
     `orders_fulfilled` VARCHAR(30) NOT NULL DEFAULT '0',
@@ -84,4 +94,105 @@ CREATE TABLE IF NOT EXISTS `vendor_reviews` (
     `comment` TEXT NOT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT `fk_review_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `platform_plans` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `tier_key` VARCHAR(32) NOT NULL UNIQUE,
+    `label` VARCHAR(80) NOT NULL,
+    `subtitle` VARCHAR(255) NOT NULL DEFAULT '',
+    `monthly_price` DECIMAL(10,2) NOT NULL DEFAULT 499.00,
+    `yearly_price` DECIMAL(10,2) NOT NULL DEFAULT 399.00,
+    `is_popular` TINYINT(1) NOT NULL DEFAULT 0,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `platform_offers` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `code` VARCHAR(40) NOT NULL UNIQUE,
+    `title` VARCHAR(140) NOT NULL,
+    `discount_type` ENUM('percent','flat') NOT NULL DEFAULT 'percent',
+    `discount_value` DECIMAL(10,2) NOT NULL DEFAULT 10.00,
+    `applicable_tier` VARCHAR(32) NOT NULL DEFAULT 'all',
+    `expires_at` DATE NULL,
+    `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+    `show_banner` TINYINT(1) NOT NULL DEFAULT 0,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `support_messages` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `vendor_id` INT UNSIGNED NOT NULL,
+    `sender_role` ENUM('vendor','superadmin') NOT NULL,
+    `message` TEXT NOT NULL,
+    `is_read` TINYINT(1) NOT NULL DEFAULT 0,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_sm_vendor` (`vendor_id`, `created_at`),
+    CONSTRAINT `fk_sm_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `seller_activity_logs` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `vendor_id` INT UNSIGNED NOT NULL,
+    `action_type` VARCHAR(50) NOT NULL,
+    `summary` VARCHAR(255) NOT NULL,
+    `details` TEXT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_sal_vendor` (`vendor_id`, `created_at`),
+    CONSTRAINT `fk_sal_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `buyers` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `name` VARCHAR(120) NOT NULL,
+    `email` VARCHAR(160) NOT NULL UNIQUE,
+    `phone` VARCHAR(40) NOT NULL DEFAULT '',
+    `password_hash` VARCHAR(255) NOT NULL,
+    `address_line` VARCHAR(255) NOT NULL DEFAULT '',
+    `city` VARCHAR(100) NOT NULL DEFAULT '',
+    `state` VARCHAR(100) NOT NULL DEFAULT '',
+    `pincode` VARCHAR(20) NOT NULL DEFAULT '',
+    `landmark` VARCHAR(160) NOT NULL DEFAULT '',
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `orders` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `order_code` VARCHAR(32) NOT NULL UNIQUE,
+    `vendor_id` INT UNSIGNED NOT NULL,
+    `buyer_id` INT UNSIGNED NULL,
+    `buyer_name` VARCHAR(120) NOT NULL,
+    `buyer_email` VARCHAR(160) NOT NULL DEFAULT '',
+    `buyer_phone` VARCHAR(40) NOT NULL DEFAULT '',
+    `shipping_address` TEXT NOT NULL,
+    `city` VARCHAR(100) NOT NULL DEFAULT '',
+    `state` VARCHAR(100) NOT NULL DEFAULT '',
+    `pincode` VARCHAR(20) NOT NULL DEFAULT '',
+    `payment_method` VARCHAR(32) NOT NULL DEFAULT 'cod',
+    `total_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `status` ENUM('placed','confirmed','packed','shipped','out_for_delivery','delivered','cancelled') NOT NULL DEFAULT 'placed',
+    `courier_name` VARCHAR(80) NOT NULL DEFAULT '',
+    `tracking_number` VARCHAR(80) NOT NULL DEFAULT '',
+    `tracking_note` VARCHAR(255) NOT NULL DEFAULT '',
+    `shipped_at` TIMESTAMP NULL,
+    `delivered_at` TIMESTAMP NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_orders_vendor` (`vendor_id`, `created_at`),
+    INDEX `idx_orders_buyer` (`buyer_id`, `created_at`),
+    CONSTRAINT `fk_orders_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_orders_buyer` FOREIGN KEY (`buyer_id`) REFERENCES `buyers`(`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `order_items` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `order_id` INT UNSIGNED NOT NULL,
+    `product_id` INT UNSIGNED NULL,
+    `product_name` VARCHAR(180) NOT NULL,
+    `unit_price` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `quantity` INT UNSIGNED NOT NULL DEFAULT 1,
+    `image_path` VARCHAR(255) NOT NULL DEFAULT '',
+    INDEX `idx_oi_order` (`order_id`),
+    CONSTRAINT `fk_oi_order` FOREIGN KEY (`order_id`) REFERENCES `orders`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,5 +1,10 @@
 <?php
 require_once __DIR__ . '/includes/db.php';
+require_once __DIR__ . '/includes/plans.php';
+
+$pdo         = getDB();
+$plans       = getPlanCatalog($pdo);
+$bannerOffer = getActiveBannerOffer($pdo);
 
 $demoStore = trim($_GET['store'] ?? '');
 $demoSlug  = preg_replace('/[^a-z0-9\-]/', '', strtolower(trim($_GET['slug'] ?? '')));
@@ -92,6 +97,22 @@ $signupBase = 'login.php?mode=signup'
     </div>
 
     <main class="container py-5" style="max-width: 1120px;">
+        <?php if ($bannerOffer): ?>
+            <div class="rounded-4 px-4 py-3 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-2 shadow-sm"
+                 style="background: linear-gradient(90deg, #003B95 0%, #0A53BE 60%, #FF7A00 100%); color: #FFFFFF;">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-gift-fill fs-5"></i>
+                    <span class="fw-bold"><?= h($bannerOffer['title']) ?></span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="small opacity-75">Use code:</span>
+                    <span class="badge rounded-pill bg-white text-dark fw-bold px-3 py-1" style="letter-spacing:0.05em;">
+                        <?= h($bannerOffer['code']) ?>
+                    </span>
+                </div>
+            </div>
+        <?php endif; ?>
+
         <div class="text-center mb-5">
             <div class="section-eyebrow-light mb-2">TRANSPARENT PRICING</div>
             <h1 class="section-heading mb-2">
@@ -116,15 +137,21 @@ $signupBase = 'login.php?mode=signup'
 
         <div class="row g-4 align-items-stretch">
             <!-- Starter Plan -->
+            <?php $st = $plans['starter']; $gr = $plans['growth']; $pr = $plans['pro']; ?>
             <div class="col-lg-4">
-                <div class="pricing-card">
-                    <div class="fw-bold text-uppercase small text-muted mb-1">Starter</div>
+                <div class="pricing-card <?= !empty($st['is_popular']) ? 'featured' : '' ?>">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="fw-bold text-uppercase small text-muted"><?= h($st['label']) ?></span>
+                        <?php if (!empty($st['is_popular'])): ?>
+                            <span class="badge rounded-pill px-3 py-1 fw-bold" style="background:#FF7A00;color:#fff;">Most Popular</span>
+                        <?php endif; ?>
+                    </div>
                     <h2 class="h5 fw-bold mb-3">For Local Shops &amp; Creators</h2>
                     <div class="d-flex align-items-baseline gap-1 mb-1">
-                        <span class="plan-price" data-monthly="₹499" data-yearly="₹399">₹499</span>
+                        <span class="plan-price" data-monthly="<?= h(formatINR($st['monthly_price'])) ?>" data-yearly="<?= h(formatINR($st['yearly_price'])) ?>"><?= h(formatINR($st['monthly_price'])) ?></span>
                         <span class="text-muted small">/ month</span>
                     </div>
-                    <p class="small text-muted mb-4">Everything you need to take your business online in minutes.</p>
+                    <p class="small text-muted mb-4"><?= h($st['subtitle']) ?></p>
 
                     <ul class="list-unstyled d-flex flex-column gap-2 small mb-4">
                         <li><i class="bi bi-check-circle-fill text-success me-2"></i>Dedicated <strong>.smartb.com</strong> subdomain</li>
@@ -135,24 +162,26 @@ $signupBase = 'login.php?mode=signup'
                     </ul>
 
                     <a href="<?= h($signupBase . '&plan=starter') ?>" class="btn btn-outline-primary rounded-pill fw-bold mt-auto py-2" style="border-color:#003B95;color:#003B95;">
-                        Choose Starter
+                        Choose <?= h($st['label']) ?>
                     </a>
                 </div>
             </div>
 
-            <!-- Growth Plan (Most Popular) -->
+            <!-- Growth Plan -->
             <div class="col-lg-4">
-                <div class="pricing-card featured">
+                <div class="pricing-card <?= !empty($gr['is_popular']) ? 'featured' : '' ?>">
                     <div class="d-flex justify-content-between align-items-center mb-1">
-                        <span class="fw-bold text-uppercase small" style="color:#FF7A00;">Growth</span>
-                        <span class="badge rounded-pill px-3 py-1 fw-bold" style="background:#FF7A00;color:#fff;">Most Popular</span>
+                        <span class="fw-bold text-uppercase small" style="color:#FF7A00;"><?= h($gr['label']) ?></span>
+                        <?php if (!empty($gr['is_popular'])): ?>
+                            <span class="badge rounded-pill px-3 py-1 fw-bold" style="background:#FF7A00;color:#fff;">Most Popular</span>
+                        <?php endif; ?>
                     </div>
                     <h2 class="h5 fw-bold mb-3">For Growing Brands</h2>
                     <div class="d-flex align-items-baseline gap-1 mb-1">
-                        <span class="plan-price" style="color:#FF7A00;" data-monthly="₹1,299" data-yearly="₹999">₹1,299</span>
+                        <span class="plan-price" style="color:#FF7A00;" data-monthly="<?= h(formatINR($gr['monthly_price'])) ?>" data-yearly="<?= h(formatINR($gr['yearly_price'])) ?>"><?= h(formatINR($gr['monthly_price'])) ?></span>
                         <span class="text-muted small">/ month</span>
                     </div>
-                    <p class="small text-muted mb-4">Full power with unlimited products, videos &amp; custom branding.</p>
+                    <p class="small text-muted mb-4"><?= h($gr['subtitle']) ?></p>
 
                     <ul class="list-unstyled d-flex flex-column gap-2 small mb-4">
                         <li><i class="bi bi-check-circle-fill text-success me-2"></i><strong>Unlimited products</strong> &amp; categories</li>
@@ -163,21 +192,26 @@ $signupBase = 'login.php?mode=signup'
                     </ul>
 
                     <a href="<?= h($signupBase . '&plan=growth') ?>" class="btn btn-smartb-navy mt-auto py-2">
-                        Publish with Growth <i class="bi bi-arrow-right ms-1"></i>
+                        Publish with <?= h($gr['label']) ?> <i class="bi bi-arrow-right ms-1"></i>
                     </a>
                 </div>
             </div>
 
             <!-- Pro Brand Plan -->
             <div class="col-lg-4">
-                <div class="pricing-card">
-                    <div class="fw-bold text-uppercase small text-muted mb-1">Pro Brand</div>
+                <div class="pricing-card <?= !empty($pr['is_popular']) ? 'featured' : '' ?>">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="fw-bold text-uppercase small text-muted"><?= h($pr['label']) ?></span>
+                        <?php if (!empty($pr['is_popular'])): ?>
+                            <span class="badge rounded-pill px-3 py-1 fw-bold" style="background:#FF7A00;color:#fff;">Most Popular</span>
+                        <?php endif; ?>
+                    </div>
                     <h2 class="h5 fw-bold mb-3">For High-Volume Sellers</h2>
                     <div class="d-flex align-items-baseline gap-1 mb-1">
-                        <span class="plan-price" data-monthly="₹2,999" data-yearly="₹2,399">₹2,999</span>
+                        <span class="plan-price" data-monthly="<?= h(formatINR($pr['monthly_price'])) ?>" data-yearly="<?= h(formatINR($pr['yearly_price'])) ?>"><?= h(formatINR($pr['monthly_price'])) ?></span>
                         <span class="text-muted small">/ month</span>
                     </div>
-                    <p class="small text-muted mb-4">Scale with multi-staff management, analytics &amp; VIP onboarding.</p>
+                    <p class="small text-muted mb-4"><?= h($pr['subtitle']) ?></p>
 
                     <ul class="list-unstyled d-flex flex-column gap-2 small mb-4">
                         <li><i class="bi bi-check-circle-fill text-success me-2"></i>Everything in <strong>Growth</strong></li>
@@ -188,7 +222,7 @@ $signupBase = 'login.php?mode=signup'
                     </ul>
 
                     <a href="<?= h($signupBase . '&plan=pro') ?>" class="btn btn-outline-primary rounded-pill fw-bold mt-auto py-2" style="border-color:#003B95;color:#003B95;">
-                        Choose Pro Brand
+                        Choose <?= h($pr['label']) ?>
                     </a>
                 </div>
             </div>

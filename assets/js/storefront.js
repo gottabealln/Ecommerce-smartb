@@ -161,16 +161,28 @@
         });
     });
 
-    // Express Buy Now Modal
-    const bnModalEl = document.getElementById('buyNowModal');
-    const bnModal = bnModalEl ? new bootstrap.Modal(bnModalEl) : null;
-    let bnProduct = null;
+    // Express Buy Now & Cart Checkout Modal
+    const bnModalEl    = document.getElementById('buyNowModal');
+    const bnModal      = bnModalEl ? new bootstrap.Modal(bnModalEl) : null;
+    const bnForm       = document.getElementById('buyNowForm');
+    const bnSuccessBox = document.getElementById('bnSuccessBox');
+    const bnErrorBox   = document.getElementById('bnErrorBox');
+    let checkoutMode   = 'single'; // 'single' | 'cart'
+    let bnProduct      = null;
+
+    function resetCheckoutModalUI() {
+        bnForm?.classList.remove('d-none');
+        bnSuccessBox?.classList.add('d-none');
+        bnErrorBox?.classList.add('d-none');
+    }
 
     document.querySelectorAll('.buy-now-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
             const p = products.find((item) => item.id === Number(btn.dataset.id));
             if (!p || !bnModal) return;
+            checkoutMode = 'single';
             bnProduct = p;
+            resetCheckoutModalUI();
             document.getElementById('bnImage').src = p.image;
             document.getElementById('bnTitle').textContent = p.name;
             document.getElementById('bnPrice').textContent = formatPrice(p.price);
@@ -178,11 +190,95 @@
         });
     });
 
-    document.getElementById('buyNowForm')?.addEventListener('submit', (e) => {
+    document.getElementById('checkoutBtn')?.addEventListener('click', () => {
+        if (cart.size === 0 || !bnModal) return;
+        checkoutMode = 'cart';
+        bnProduct = null;
+        resetCheckoutModalUI();
+        let totalQty = 0;
+        let subtotal = 0;
+        let firstImg = '';
+        cart.forEach((qty, id) => {
+            const p = products.find((item) => item.id === id);
+            if (!p) return;
+            if (!firstImg) firstImg = p.image;
+            totalQty += qty;
+            subtotal += p.price * qty;
+        });
+        document.getElementById('bnImage').src = firstImg;
+        document.getElementById('bnTitle').textContent = `Cart Checkout (${totalQty} ${totalQty === 1 ? 'item' : 'items'})`;
+        document.getElementById('bnPrice').textContent = formatPrice(subtotal);
+        bootstrap.Offcanvas.getInstance(document.getElementById('cartDrawer'))?.hide();
+        bnModal.show();
+    });
+
+    bnForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        bnModal?.hide();
-        alert(`Order placed for "${bnProduct?.name || 'item'}" (${formatPrice(bnProduct?.price || 0)})! Thank you for shopping with us.`);
-        e.target.reset();
+        const vendorId = Number(window.SMARTB_VENDOR_ID || 0);
+        const items = [];
+        if (checkoutMode === 'cart') {
+            cart.forEach((qty, id) => items.push({ id, qty }));
+        } else if (bnProduct) {
+            items.push({ id: bnProduct.id, qty: 1 });
+        }
+
+        if (vendorId <= 0 || items.length === 0) {
+            bnModal?.hide();
+            alert('Demo preview checkout! Publish your store to accept live buyer orders.');
+            return;
+        }
+
+        const fd = new FormData(bnForm);
+        const submitBtn = document.getElementById('bnSubmitBtn');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Placing Order...';
+        }
+        bnErrorBox?.classList.add('d-none');
+
+        try {
+            const resp = await fetch('api/place_order.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    vendor_id: vendorId,
+                    buyer_name: fd.get('buyer_name') || '',
+                    buyer_email: fd.get('buyer_email') || '',
+                    buyer_phone: fd.get('buyer_phone') || '',
+                    shipping_address: fd.get('shipping_address') || '',
+                    city: fd.get('city') || '',
+                    pincode: fd.get('pincode') || '',
+                    payment_method: fd.get('payment_method') || 'cod',
+                    items
+                })
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.ok) {
+                throw new Error(data.error || 'Could not place order.');
+            }
+
+            if (checkoutMode === 'cart') {
+                cart.clear();
+                renderCart();
+            }
+
+            const codeEl = document.getElementById('bnOrderCode');
+            const linkEl = document.getElementById('bnTrackLink');
+            if (codeEl) codeEl.textContent = data.order_code;
+            if (linkEl) linkEl.href = data.track_url;
+            bnForm.classList.add('d-none');
+            bnSuccessBox?.classList.remove('d-none');
+        } catch (err) {
+            if (bnErrorBox) {
+                bnErrorBox.textContent = err.message || 'Order failed. Please try again.';
+                bnErrorBox.classList.remove('d-none');
+            }
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = 'Confirm Order <i class="bi bi-check2-circle ms-1"></i>';
+            }
+        }
     });
 
     // Quick View Modal

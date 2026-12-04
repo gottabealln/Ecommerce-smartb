@@ -2,6 +2,8 @@
 require_once dirname(__DIR__) . '/includes/db.php';
 require_once dirname(__DIR__) . '/includes/upload_helper.php';
 require_once dirname(__DIR__) . '/includes/theme_helper.php';
+require_once dirname(__DIR__) . '/includes/plans.php';
+require_once dirname(__DIR__) . '/includes/order_helper.php';
 
 $pdo = getDB();
 
@@ -23,9 +25,15 @@ if (!$vendor) {
 }
 
 $tab = $_GET['tab'] ?? 'store';
-if (!in_array($tab, ['store', 'products'], true)) {
+if (!in_array($tab, ['store', 'products', 'orders', 'analytics', 'support'], true)) {
     $tab = 'store';
 }
+
+$planCatalog   = getPlanCatalog($pdo);
+$vendorTier    = isset($planCatalog[$vendor['plan_tier'] ?? 'starter']) ? $vendor['plan_tier'] : 'starter';
+$vendorPlan    = $planCatalog[$vendorTier];
+$canAnalytics  = !empty($vendor['can_analytics']) || ($vendorTier !== 'starter');
+$showAnalyticsTab = ($vendorTier !== 'starter') || !empty($vendor['can_analytics']);
 
 function setFlash(string $type, string $msg): void {
     $_SESSION['admin_flash'] = ['type' => $type, 'msg' => $msg];
@@ -152,6 +160,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                 ':instagram'      => $instagram,
                 ':id'             => $activeVendorId,
             ]);
+            logSellerActivity($pdo, $activeVendorId, 'store_update', 'Updated business profile & branding', 'Store: ' . $name . ' (' . $subdomain . '.smartb.in)');
             setFlash('success', 'Saved! Your storefront now shows your updated business details & photos.');
         } catch (PDOException $e) {
             setFlash('danger', 'Could not save changes (that subdomain might already be taken).');
@@ -313,6 +322,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
             }
         }
 
+        if ($productId > 0) {
+            logSellerActivity($pdo, $activeVendorId, 'product_update', 'Edited product "' . $name . '"', 'Category: ' . $category . ' · Price: ' . formatINR($price) . ' · Stock: ' . $stock);
+        } else {
+            logSellerActivity($pdo, $activeVendorId, 'product_create', 'Added new product "' . $name . '"', 'Category: ' . $category . ' · Price: ' . formatINR($price) . ' · Stock: ' . $stock);
+        }
+
         redirectAdmin('products', $activeVendorId);
     }
 
@@ -327,10 +342,125 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
             deleteLocalUpload($row['image_path']);
             $del = $pdo->prepare('DELETE FROM products WHERE id = ? AND vendor_id = ?');
             $del->execute([$productId, $activeVendorId]);
+            logSellerActivity($pdo, $activeVendorId, 'product_delete', 'Deleted product "' . $row['name'] . '"');
             setFlash('success', 'Removed "' . $row['name'] . '" from your store.');
         }
         redirectAdmin('products', $activeVendorId);
     }
+
+    // 4. SEND SUPPORT MESSAGE TO SUPER ADMIN
+    if ($action === 'send_support_message') {
+        $msgText = trim($_POST['message'] ?? '');
+        if ($msgText !== '') {
+            $ins = $pdo->prepare('INSERT INTO support_messages (vendor_id, sender_role, message, is_read) VALUES (?, "vendor", ?, 0)');
+            $ins->execute([$activeVendorId, $msgText]);
+            logSellerActivity($pdo, $activeVendorId, 'support_message', 'Sent support message to Super Admin', mb_substr($msgText, 0, 100));
+            setFlash('success', 'Message sent to Smartb Support! We will reply right here.');
+        }
+        redirectAdmin('support', $activeVendorId);
+    }
+
+    // 5. UPDATE ORDER STATUS & DEMO TRACKING
+    if ($action === 'update_order_status') {
+        $orderId        = (int)($_POST['order_id'] ?? 0);
+        $newStatus      = $_POST['status'] ?? 'placed';
+        $courierName    = trim($_POST['courier_name'] ?? '');
+        $trackingNumber = strtoupper(trim($_POST['tracking_number'] ?? ''));
+        $trackingNote   = trim($_POST['tracking_note'] ?? '');
+
+        $allStatuses = getOrderStatuses();
+        if (!isset($allStatuses[$newStatus])) {
+            $newStatus = 'placed';
+        }
+
+        $oChk = $pdo->prepare('SELECT * FROM orders WHERE id = ? AND vendor_id = ? LIMIT 1');
+        $oChk->execute([$orderId, $activeVendorId]);
+        $existingOrder = $oChk->fetch();
+
+        if ($existingOrder) {
+            // Auto-generate demo tracking AWB via Demo Courier API when marked shipped/out_for_delivery
+            if (in_array($newStatus, ['shipped', 'out_for_delivery', 'delivered'], true)) {
+                if ($courierName === '') {
+                    $courierName = 'Shiprocket Express (Demo API)';
+                }
+                if ($trackingNumber === '') {
+                    $trackingNumber = generateDemoTrackingNumber($courierName);
+                }
+            }
+
+            $shippedAt   = $existingOrder['shipped_at'];
+            $deliveredAt = $existingOrder['delivered_at'];
+            if (in_array($newStatus, ['shipped', 'out_for_delivery', 'delivered'], true) && empty($shippedAt)) {
+                $shippedAt = date('Y-m-d H:i:s');
+            }
+            if ($newStatus === 'delivered' && empty($deliveredAt)) {
+                $deliveredAt = date('Y-m-d H:i:s');
+            }
+
+            $upd = $pdo->prepare('
+                UPDATE orders
+                SET status = ?, courier_name = ?, tracking_number = ?, tracking_note = ?, shipped_at = ?, delivered_at = ?
+                WHERE id = ? AND vendor_id = ?
+            ');
+            $upd->execute([$newStatus, $courierName, $trackingNumber, $trackingNote, $shippedAt, $deliveredAt, $orderId, $activeVendorId]);
+
+            $stLabel = $allStatuses[$newStatus]['label'];
+            logSellerActivity(
+                $pdo,
+                $activeVendorId,
+                'order_update',
+                'Updated order ' . $existingOrder['order_code'] . ' to ' . $stLabel,
+                ($trackingNumber !== '' ? 'AWB: ' . $trackingNumber . ' (' . $courierName . ')' : 'Buyer: ' . $existingOrder['buyer_name'])
+            );
+            setFlash('success', 'Order ' . $existingOrder['order_code'] . ' updated to "' . $stLabel . '"' . ($trackingNumber !== '' ? ' · Tracking ID: ' . $trackingNumber : '') . '.');
+        }
+        redirectAdmin('orders', $activeVendorId);
+    }
+}
+
+// Fetch vendor orders for Orders tab, badges & Analytics
+$vendorOrders       = [];
+$pendingOrdersCount = 0;
+$totalOrderRevenue  = 0.0;
+try {
+    $oStmt = $pdo->prepare('SELECT * FROM orders WHERE vendor_id = ? ORDER BY id DESC');
+    $oStmt->execute([$activeVendorId]);
+    $vendorOrders = $oStmt->fetchAll();
+
+    $oiStmt = $pdo->prepare('SELECT * FROM order_items WHERE order_id = ?');
+    foreach ($vendorOrders as &$vo) {
+        $oiStmt->execute([(int)$vo['id']]);
+        $vo['items'] = $oiStmt->fetchAll();
+        if (in_array($vo['status'], ['placed', 'confirmed', 'packed'], true)) {
+            $pendingOrdersCount++;
+        }
+        if ($vo['status'] !== 'cancelled') {
+            $totalOrderRevenue += (float)$vo['total_amount'];
+        }
+    }
+    unset($vo);
+} catch (Throwable $e) {
+    // Orders table unavailable
+}
+
+// Fetch support messages & unread count
+$unreadSupportCount = 0;
+$supportMessages    = [];
+try {
+    $uStmt = $pdo->prepare('SELECT COUNT(*) FROM support_messages WHERE vendor_id = ? AND sender_role = "superadmin" AND is_read = 0');
+    $uStmt->execute([$activeVendorId]);
+    $unreadSupportCount = (int)$uStmt->fetchColumn();
+
+    if ($tab === 'support') {
+        $pdo->prepare('UPDATE support_messages SET is_read = 1 WHERE vendor_id = ? AND sender_role = "superadmin" AND is_read = 0')
+            ->execute([$activeVendorId]);
+        $unreadSupportCount = 0;
+        $mStmt = $pdo->prepare('SELECT * FROM support_messages WHERE vendor_id = ? ORDER BY id ASC');
+        $mStmt->execute([$activeVendorId]);
+        $supportMessages = $mStmt->fetchAll();
+    }
+} catch (Throwable $e) {
+    // Support table unavailable
 }
 
 // Fetch products & categories
@@ -385,11 +515,16 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
             <!-- Brand & Store Pill -->
             <div class="d-flex align-items-center gap-2">
                 <span class="d-inline-flex align-items-center justify-content-center rounded-circle text-white"
-                      style="width:38px;height:38px;background:linear-gradient(135deg,#7A5CFF,#5B63FF);box-shadow:0 6px 16px rgba(91,99,255,0.28);">
-                    <i class="bi bi-magic"></i>
+                      style="width:38px;height:38px;background:linear-gradient(135deg,#003B95,#FF7A00);box-shadow:0 6px 16px rgba(0,59,149,0.22);">
+                    <i class="bi bi-shop"></i>
                 </span>
                 <div class="lh-sm">
-                    <div class="fw-bold">Store Studio</div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="fw-bold">Store Studio</span>
+                        <span class="badge rounded-pill" style="background:<?= h($vendorPlan['badge_bg']) ?>;color:<?= h($vendorPlan['badge_color']) ?>;font-size:0.68rem;">
+                            <?= h($vendorPlan['label']) ?>
+                        </span>
+                    </div>
                     <div class="small text-muted" style="font-size:0.75rem;"><?= h($vendor['subdomain'] ?? '') ?>.smartb.com</div>
                 </div>
             </div>
@@ -404,6 +539,28 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                    class="studio-tab-btn <?= $tab === 'products' ? 'active' : '' ?>">
                     <i class="bi bi-grid-fill"></i>Products
                     <span class="badge rounded-pill <?= $tab === 'products' ? 'bg-white text-dark' : 'bg-light text-dark' ?>"><?= count($products) ?></span>
+                </a>
+                <a href="index.php?tab=orders&vendor_id=<?= $activeVendorId ?>"
+                   class="studio-tab-btn <?= $tab === 'orders' ? 'active' : '' ?>">
+                    <i class="bi bi-bag-check-fill"></i>Orders
+                    <?php if ($pendingOrdersCount > 0): ?>
+                        <span class="badge rounded-pill" style="background:#FF7A00;color:#fff;"><?= $pendingOrdersCount ?></span>
+                    <?php else: ?>
+                        <span class="badge rounded-pill <?= $tab === 'orders' ? 'bg-white text-dark' : 'bg-light text-dark' ?>"><?= count($vendorOrders) ?></span>
+                    <?php endif; ?>
+                </a>
+                <?php if ($showAnalyticsTab): ?>
+                    <a href="index.php?tab=analytics&vendor_id=<?= $activeVendorId ?>"
+                       class="studio-tab-btn <?= $tab === 'analytics' ? 'active' : '' ?>">
+                        <i class="bi bi-graph-up-arrow"></i>Analytics
+                    </a>
+                <?php endif; ?>
+                <a href="index.php?tab=support&vendor_id=<?= $activeVendorId ?>"
+                   class="studio-tab-btn <?= $tab === 'support' ? 'active' : '' ?>">
+                    <i class="bi bi-chat-dots-fill"></i>Support
+                    <?php if ($unreadSupportCount > 0): ?>
+                        <span class="badge rounded-pill" style="background:#FF7A00;color:#fff;"><?= $unreadSupportCount ?></span>
+                    <?php endif; ?>
                 </a>
             </div>
 
@@ -612,7 +769,7 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                 </div>
             </form>
 
-        <?php else: ?>
+        <?php elseif ($tab === 'products'): ?>
             <!-- VISUAL PRODUCTS STUDIO -->
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
                 <div>
@@ -714,6 +871,354 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                     </div>
                 <?php endforeach; ?>
             </div>
+        <?php elseif ($tab === 'orders'):
+            $orderStatuses = getOrderStatuses();
+            $shippedCount  = 0;
+            $deliveredCount = 0;
+            foreach ($vendorOrders as $vo) {
+                if (in_array($vo['status'], ['shipped', 'out_for_delivery'], true)) $shippedCount++;
+                if ($vo['status'] === 'delivered') $deliveredCount++;
+            }
+        ?>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                <div>
+                    <h1 class="h4 fw-bold mb-1">Buyer Orders &amp; Shipment Tracking</h1>
+                    <p class="text-muted small mb-0">View customer orders, update shipping status, and share demo courier tracking IDs with buyers.</p>
+                </div>
+                <span class="badge rounded-pill px-3 py-2" style="background:#FFF2E6;color:#C2410C;">
+                    <i class="bi bi-broadcast me-1"></i>Courier Tracking API (Demo Mode)
+                </span>
+            </div>
+
+            <!-- Orders KPI Strip -->
+            <div class="row g-3 mb-4">
+                <div class="col-6 col-lg-3">
+                    <div class="studio-card p-3 h-100">
+                        <div class="small text-muted fw-semibold mb-1">Total Orders</div>
+                        <div class="h4 fw-bold mb-0"><?= count($vendorOrders) ?></div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="studio-card p-3 h-100">
+                        <div class="small text-muted fw-semibold mb-1">Pending / To Ship</div>
+                        <div class="h4 fw-bold mb-0" style="color:#FF7A00;"><?= $pendingOrdersCount ?></div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="studio-card p-3 h-100">
+                        <div class="small text-muted fw-semibold mb-1">Shipped / In Transit</div>
+                        <div class="h4 fw-bold mb-0" style="color:#003B95;"><?= $shippedCount ?></div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="studio-card p-3 h-100">
+                        <div class="small text-muted fw-semibold mb-1">Order Revenue</div>
+                        <div class="h4 fw-bold mb-0 text-success"><?= formatINR($totalOrderRevenue) ?></div>
+                    </div>
+                </div>
+            </div>
+
+            <?php if (empty($vendorOrders)): ?>
+                <div class="studio-card p-5 text-center">
+                    <i class="bi bi-bag-check fs-1 text-muted opacity-50 d-block mb-2"></i>
+                    <h2 class="h5 fw-bold mb-1">No Orders Yet</h2>
+                    <p class="text-muted small mb-0">When buyers place orders on your storefront, they will appear here with Order IDs and shipping controls.</p>
+                </div>
+            <?php else: ?>
+                <div class="d-flex flex-column gap-3">
+                    <?php foreach ($vendorOrders as $ord):
+                        $stMeta = getOrderStatusMeta($ord['status']);
+                    ?>
+                        <div class="studio-card p-3 p-md-4">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-3 mb-3 border-bottom">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <span class="fw-bold font-monospace fs-6 text-primary"><?= h($ord['order_code']) ?></span>
+                                    <span class="badge rounded-pill px-3 py-1.5" style="background:<?= $stMeta['bg'] ?>;color:<?= $stMeta['color'] ?>;">
+                                        <i class="bi <?= $stMeta['icon'] ?> me-1"></i><?= h($stMeta['label']) ?>
+                                    </span>
+                                    <span class="text-muted small">· <?= !empty($ord['created_at']) ? date('d M Y, h:i A', strtotime($ord['created_at'])) : '' ?></span>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="fw-bold fs-6"><?= formatINR((float)$ord['total_amount']) ?></span>
+                                    <span class="badge rounded-pill bg-light text-dark border text-uppercase"><?= h($ord['payment_method']) ?></span>
+                                    <a href="../track.php?order=<?= urlencode($ord['order_code']) ?>&store=<?= urlencode($vendor['subdomain']) ?>"
+                                       target="_blank" class="btn btn-gv-soft btn-sm">
+                                        <i class="bi bi-truck me-1"></i>Track View
+                                    </a>
+                                </div>
+                            </div>
+
+                            <div class="row g-3 align-items-start">
+                                <!-- Buyer & Items -->
+                                <div class="col-12 col-lg-5">
+                                    <div class="small fw-bold text-uppercase text-muted mb-1">Buyer &amp; Delivery Address</div>
+                                    <div class="fw-bold small"><?= h($ord['buyer_name']) ?></div>
+                                    <div class="small text-muted"><?= h($ord['buyer_phone']) ?><?= !empty($ord['buyer_email']) ? ' · ' . h($ord['buyer_email']) : '' ?></div>
+                                    <div class="small text-muted mb-3">
+                                        <?= h($ord['shipping_address']) ?>
+                                        <?= !empty($ord['city']) ? ', ' . h($ord['city']) : '' ?>
+                                        <?= !empty($ord['state']) ? ', ' . h($ord['state']) : '' ?>
+                                        <?= !empty($ord['pincode']) ? ' - ' . h($ord['pincode']) : '' ?>
+                                    </div>
+
+                                    <div class="small fw-bold text-uppercase text-muted mb-1">Items Ordered</div>
+                                    <div class="d-flex flex-column gap-1">
+                                        <?php foreach ($ord['items'] as $it): ?>
+                                            <div class="small d-flex justify-content-between bg-light rounded-3 px-2.5 py-1.5">
+                                                <span><strong><?= (int)$it['quantity'] ?>×</strong> <?= h($it['product_name']) ?></span>
+                                                <span class="fw-semibold"><?= formatINR((float)$it['unit_price'] * (int)$it['quantity']) ?></span>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+
+                                <!-- Seller Fulfillment & Shipping Controls -->
+                                <div class="col-12 col-lg-7">
+                                    <form method="POST" action="index.php?tab=orders&vendor_id=<?= $activeVendorId ?>" class="p-3 rounded-4 border" style="background:#FAFBFD;">
+                                        <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                                        <input type="hidden" name="action" value="update_order_status">
+                                        <input type="hidden" name="order_id" value="<?= (int)$ord['id'] ?>">
+
+                                        <div class="row g-2 mb-2">
+                                            <div class="col-12 col-sm-6">
+                                                <label class="form-label small fw-semibold mb-1">Order Status</label>
+                                                <select name="status" class="form-select form-select-sm rounded-3">
+                                                    <?php foreach ($orderStatuses as $sk => $sm): ?>
+                                                        <option value="<?= h($sk) ?>" <?= $ord['status'] === $sk ? 'selected' : '' ?>><?= h($sm['label']) ?></option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                            </div>
+                                            <div class="col-12 col-sm-6">
+                                                <label class="form-label small fw-semibold mb-1">Courier Partner (Demo API)</label>
+                                                <select name="courier_name" class="form-select form-select-sm rounded-3">
+                                                    <option value="">-- Select Courier --</option>
+                                                    <?php
+                                                    $couriers = [
+                                                        'Delhivery Express (Demo API)',
+                                                        'BlueDart Air (Demo API)',
+                                                        'Shiprocket Surface (Demo API)',
+                                                        'Xpressbees Priority (Demo API)',
+                                                        'DTDC Standard (Demo API)',
+                                                    ];
+                                                    foreach ($couriers as $cName):
+                                                    ?>
+                                                        <option value="<?= h($cName) ?>" <?= $ord['courier_name'] === $cName ? 'selected' : '' ?>><?= h($cName) ?></option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        <div class="row g-2 mb-2">
+                                            <div class="col-12 col-sm-6">
+                                                <label class="form-label small fw-semibold mb-1">Tracking / AWB Number</label>
+                                                <input type="text" name="tracking_number" class="form-control form-control-sm rounded-3 font-monospace"
+                                                       value="<?= h($ord['tracking_number']) ?>" placeholder="Auto-generated when Shipped">
+                                            </div>
+                                            <div class="col-12 col-sm-6">
+                                                <label class="form-label small fw-semibold mb-1">Shipment Note for Buyer</label>
+                                                <input type="text" name="tracking_note" class="form-control form-control-sm rounded-3"
+                                                       value="<?= h($ord['tracking_note']) ?>" placeholder="e.g. Dispatched from warehouse">
+                                            </div>
+                                        </div>
+
+                                        <div class="d-flex justify-content-end">
+                                            <button type="submit" class="btn btn-gv-primary btn-sm px-3">
+                                                <i class="bi bi-check2-circle me-1"></i>Update Order &amp; Tracking
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        <?php elseif ($tab === 'analytics'): ?>
+            <?php if (!$canAnalytics): ?>
+                <div class="studio-card p-5 text-center mx-auto" style="max-width: 620px;">
+                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3"
+                         style="width:64px;height:64px;background:#FFF0E0;color:#FF7A00;font-size:1.6rem;">
+                        <i class="bi bi-lock-fill"></i>
+                    </div>
+                    <h2 class="h4 fw-bold mb-2">Store Analytics is Locked on <?= h($vendorPlan['label']) ?></h2>
+                    <p class="text-muted mb-4">
+                        Unlock real-time catalog valuation, discount performance, category breakdowns, and low-stock alerts by upgrading to <strong>Growth</strong> or <strong>Pro Brand</strong> — or ask the Smartb platform team to enable Analytics for your store.
+                    </p>
+                    <div class="d-flex justify-content-center gap-2 flex-wrap">
+                        <a href="../pricing.php" target="_blank" class="btn btn-gv-primary px-4">
+                            <i class="bi bi-arrow-up-right-circle me-1"></i>View Upgrade Plans
+                        </a>
+                        <a href="index.php?tab=products&vendor_id=<?= $activeVendorId ?>" class="btn btn-gv-soft px-4">
+                            Back to Products
+                        </a>
+                    </div>
+                </div>
+            <?php else:
+                $totalInvValue  = 0.0;
+                $totalStockQty  = 0;
+                $activeDeals    = 0;
+                $discountSum    = 0.0;
+                $catBreakdown   = [];
+                $lowStockItems  = [];
+
+                foreach ($products as $p) {
+                    $qty   = max(0, (int)$p['stock']);
+                    $price = (float)$p['price'];
+                    $orig  = $p['original_price'] !== null ? (float)$p['original_price'] : 0.0;
+                    $totalInvValue += ($price * $qty);
+                    $totalStockQty += $qty;
+                    if ($orig > $price && $orig > 0) {
+                        $activeDeals++;
+                        $discountSum += (($orig - $price) / $orig) * 100;
+                    }
+                    $cat = $p['category'] ?: 'General';
+                    $catBreakdown[$cat] = ($catBreakdown[$cat] ?? 0) + 1;
+                    if ($qty <= 10) {
+                        $lowStockItems[] = $p;
+                    }
+                }
+                arsort($catBreakdown);
+                $avgDiscount = $activeDeals > 0 ? round($discountSum / $activeDeals) : 0;
+                $prodCount   = count($products);
+            ?>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                    <div>
+                        <h1 class="h4 fw-bold mb-1">Store Analytics</h1>
+                        <p class="text-muted small mb-0">Live catalog &amp; performance metrics unlocked on your <strong><?= h($vendorPlan['label']) ?></strong> plan.</p>
+                    </div>
+                    <span class="badge rounded-pill px-3 py-2" style="background:#ECFDF5;color:#047857;">
+                        <i class="bi bi-check-circle-fill me-1"></i>Analytics Active
+                    </span>
+                </div>
+
+                <div class="row g-3 mb-4">
+                    <div class="col-6 col-lg-3">
+                        <div class="studio-card p-3 h-100">
+                            <div class="small text-muted fw-semibold mb-1">Catalog Value</div>
+                            <div class="h4 fw-bold mb-1" style="color:#003B95;"><?= formatINR($totalInvValue) ?></div>
+                            <div class="small text-muted"><?= number_format($totalStockQty) ?> units in stock</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-lg-3">
+                        <div class="studio-card p-3 h-100">
+                            <div class="small text-muted fw-semibold mb-1">Listed Products</div>
+                            <div class="h4 fw-bold mb-1"><?= $prodCount ?></div>
+                            <div class="small text-muted">Across <?= count($catBreakdown) ?> categories</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-lg-3">
+                        <div class="studio-card p-3 h-100">
+                            <div class="small text-muted fw-semibold mb-1">Active Deals</div>
+                            <div class="h4 fw-bold mb-1" style="color:#FF7A00;"><?= $activeDeals ?></div>
+                            <div class="small text-muted"><?= $avgDiscount ?>% avg discount</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-lg-3">
+                        <div class="studio-card p-3 h-100">
+                            <div class="small text-muted fw-semibold mb-1">Store Rating</div>
+                            <div class="h4 fw-bold mb-1">
+                                <i class="bi bi-star-fill text-warning me-1"></i><?= number_format((float)$vendor['rating'], 1) ?>
+                            </div>
+                            <div class="small text-muted"><?= (int)$vendor['reviews_count'] ?> customer reviews</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-12 col-lg-6">
+                        <div class="studio-card p-4 h-100">
+                            <h2 class="h6 fw-bold mb-3"><i class="bi bi-bar-chart-fill text-primary me-2"></i>Category Distribution</h2>
+                            <?php if (empty($catBreakdown)): ?>
+                                <p class="text-muted small mb-0">Add products to see category analytics.</p>
+                            <?php else: ?>
+                                <?php foreach ($catBreakdown as $catName => $catCount):
+                                    $pct = $prodCount > 0 ? round(($catCount / $prodCount) * 100) : 0;
+                                ?>
+                                    <div class="mb-3">
+                                        <div class="d-flex justify-content-between small fw-semibold mb-1">
+                                            <span><?= h($catName) ?></span>
+                                            <span class="text-muted"><?= $catCount ?> (<?= $pct ?>%)</span>
+                                        </div>
+                                        <div class="progress" style="height: 8px; border-radius: 999px; background: #EEF2F8;">
+                                            <div class="progress-bar" style="width: <?= $pct ?>%; background: #003B95; border-radius: 999px;"></div>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <div class="col-12 col-lg-6">
+                        <div class="studio-card p-4 h-100">
+                            <h2 class="h6 fw-bold mb-3"><i class="bi bi-exclamation-triangle-fill text-warning me-2"></i>Low Stock Alerts (≤ 10 units)</h2>
+                            <?php if (empty($lowStockItems)): ?>
+                                <p class="text-muted small mb-0">All products are well-stocked!</p>
+                            <?php else: ?>
+                                <div class="d-flex flex-column gap-2">
+                                    <?php foreach ($lowStockItems as $ls): ?>
+                                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border">
+                                            <div>
+                                                <div class="fw-semibold small"><?= h($ls['name']) ?></div>
+                                                <div class="text-muted" style="font-size:0.75rem;"><?= h($ls['category']) ?> · <?= formatINR((float)$ls['price']) ?></div>
+                                            </div>
+                                            <span class="badge rounded-pill <?= (int)$ls['stock'] <= 5 ? 'bg-danger-subtle text-danger' : 'bg-warning-subtle text-warning-emphasis' ?>">
+                                                <?= (int)$ls['stock'] ?> left
+                                            </span>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+            <?php endif; ?>
+        <?php elseif ($tab === 'support'): ?>
+            <div class="studio-card overflow-hidden mx-auto" style="max-width: 820px;">
+                <div class="p-3 p-md-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background:#FAFBFD;">
+                    <div>
+                        <h1 class="h5 fw-bold mb-1"><i class="bi bi-headset text-primary me-2"></i>Direct Super Admin Support</h1>
+                        <p class="text-muted small mb-0">Have an issue with your domain, plan upgrade, or products? Message the Smartb platform team directly.</p>
+                    </div>
+                    <span class="badge rounded-pill px-3 py-2" style="background:#EBF2FF;color:#003B95;">
+                        <?= h($vendorPlan['label']) ?> Support
+                    </span>
+                </div>
+
+                <div class="p-3 p-md-4 d-flex flex-column gap-3" id="sellerSupportScroll" style="min-height: 360px; max-height: 55vh; overflow-y: auto; background: #F8FAFC;">
+                    <?php if (empty($supportMessages)): ?>
+                        <div class="text-center text-muted small my-auto py-5">
+                            <i class="bi bi-chat-square-heart fs-2 d-block mb-2 opacity-50"></i>
+                            Need help with anything on Smartb? Send us a message below and a Super Admin will reply right here.
+                        </div>
+                    <?php else: ?>
+                        <?php foreach ($supportMessages as $sm):
+                            $isMine = ($sm['sender_role'] === 'vendor');
+                        ?>
+                            <div class="p-3 rounded-4 shadow-sm"
+                                 style="max-width: 78%; <?= $isMine ? 'align-self:flex-end;background:#003B95;color:#fff;border-bottom-right-radius:4px;' : 'align-self:flex-start;background:#fff;border:1px solid #E2E8F0;color:#07193A;border-bottom-left-radius:4px;' ?>">
+                                <div class="small" style="line-height:1.5;"><?= nl2br(h($sm['message'])) ?></div>
+                                <div class="mt-1" style="font-size:0.7rem;opacity:0.75;">
+                                    <?= $isMine ? 'You' : 'Smartb Super Admin' ?> ·
+                                    <?= !empty($sm['created_at']) ? date('d M, h:i A', strtotime($sm['created_at'])) : '' ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
+
+                <form method="POST" action="index.php?tab=support&vendor_id=<?= $activeVendorId ?>" class="p-3 border-top bg-white d-flex gap-2 align-items-center">
+                    <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                    <input type="hidden" name="action" value="send_support_message">
+                    <input type="text" name="message" class="form-control rounded-pill px-3" required
+                           placeholder="Describe your question or issue for the Super Admin team...">
+                    <button type="submit" class="btn btn-gv-primary rounded-pill px-4 flex-shrink-0">
+                        <i class="bi bi-send-fill me-1"></i>Send
+                    </button>
+                </form>
+            </div>
+            <script>
+                const ss = document.getElementById('sellerSupportScroll');
+                if (ss) ss.scrollTop = ss.scrollHeight;
+            </script>
         <?php endif; ?>
     </main>
 

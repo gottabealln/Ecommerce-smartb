@@ -1,7 +1,14 @@
 <?php
 require_once __DIR__ . '/includes/db.php';
+require_once __DIR__ . '/includes/plans.php';
 
 $pdo = getDB();
+$planCatalog = getPlanCatalog();
+$selectedPlan = strtolower(trim($_POST['plan'] ?? $_GET['plan'] ?? 'starter'));
+if (!isset($planCatalog[$selectedPlan])) {
+    $selectedPlan = 'starter';
+}
+$selectedCycle = strtolower(trim($_POST['cycle'] ?? $_GET['cycle'] ?? 'monthly')) === 'yearly' ? 'yearly' : 'monthly';
 
 $loggedInVendorName = !empty($_SESSION['vendor_id']) ? ($_SESSION['vendor_name'] ?? 'My Store') : null;
 
@@ -30,6 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     session_regenerate_id(true);
                     $_SESSION['vendor_id']   = (int)$vendor['id'];
                     $_SESSION['vendor_name'] = $vendor['name'];
+                    logSellerActivity($pdo, (int)$vendor['id'], 'login', 'Signed in to Store Studio', 'IP: ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
                     header('Location: admin/index.php');
                     exit;
                 } else {
@@ -54,30 +62,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = 'That subdomain or email is already registered. Try another one or log in.';
                 } else {
                     $hash = password_hash($password, PASSWORD_DEFAULT);
+                    $planDefaults = $planCatalog[$selectedPlan]['defaults'];
+                    $planPrice    = getPlanPrice($selectedPlan, $selectedCycle);
                     $stmt = $pdo->prepare('
                         INSERT INTO vendors (
                             subdomain, name, business_type, tagline, bio,
-                            logo_initials, verified, rating, reviews_count, orders_fulfilled,
+                            logo_initials, verified, plan_tier, billing_cycle, plan_price, status,
+                            can_analytics, can_video, can_custom_domain, can_unlimited_products, can_multi_staff, can_zero_fees,
+                            rating, reviews_count, orders_fulfilled,
                             location, contact_email, owner_email, password_hash
                         ) VALUES (
                             :subdomain, :name, :business_type, :tagline, :bio,
-                            :logo_initials, 1, 5.0, 0, "0",
+                            :logo_initials, 1, :plan_tier, :billing_cycle, :plan_price, "active",
+                            :can_analytics, :can_video, :can_custom_domain, :can_unlimited_products, :can_multi_staff, :can_zero_fees,
+                            5.0, 0, "0",
                             "", :contact_email, :owner_email, :password_hash
                         )
                     ');
                     $stmt->execute([
-                        ':subdomain'     => $subdomain,
-                        ':name'          => $businessName,
-                        ':business_type' => 'Online Store',
-                        ':tagline'       => 'Welcome to ' . $businessName,
-                        ':bio'           => 'Discover curated products directly from ' . $businessName . '.',
-                        ':logo_initials' => makeInitials($businessName),
-                        ':contact_email' => $email,
-                        ':owner_email'   => $email,
-                        ':password_hash' => $hash,
+                        ':subdomain'              => $subdomain,
+                        ':name'                   => $businessName,
+                        ':business_type'          => 'Online Store',
+                        ':tagline'                => 'Welcome to ' . $businessName,
+                        ':bio'                    => 'Discover curated products directly from ' . $businessName . '.',
+                        ':logo_initials'          => makeInitials($businessName),
+                        ':plan_tier'              => $selectedPlan,
+                        ':billing_cycle'          => $selectedCycle,
+                        ':plan_price'             => $planPrice,
+                        ':can_analytics'          => $planDefaults['can_analytics'],
+                        ':can_video'              => $planDefaults['can_video'],
+                        ':can_custom_domain'      => $planDefaults['can_custom_domain'],
+                        ':can_unlimited_products' => $planDefaults['can_unlimited_products'],
+                        ':can_multi_staff'        => $planDefaults['can_multi_staff'],
+                        ':can_zero_fees'          => $planDefaults['can_zero_fees'],
+                        ':contact_email'          => $email,
+                        ':owner_email'            => $email,
+                        ':password_hash'          => $hash,
                     ]);
 
                     $newVendorId = (int)$pdo->lastInsertId();
+                    logSellerActivity($pdo, $newVendorId, 'signup', 'Created new store "' . $businessName . '" (' . $subdomain . '.smartb.in)', 'Plan: ' . $planCatalog[$selectedPlan]['label'] . ' · ' . formatINR($planPrice) . '/mo');
                     session_regenerate_id(true);
                     $_SESSION['vendor_id']   = $newVendorId;
                     $_SESSION['vendor_name'] = $businessName;
@@ -224,6 +248,16 @@ $token = csrf_token();
                         <form method="POST" id="signupForm" class="<?= $mode === 'signup' ? '' : 'd-none' ?>">
                             <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
                             <input type="hidden" name="action" value="signup">
+                            <input type="hidden" name="plan" value="<?= h($selectedPlan) ?>">
+                            <input type="hidden" name="cycle" value="<?= h($selectedCycle) ?>">
+
+                            <?php if (!empty($_GET['plan']) && isset($planCatalog[$selectedPlan])): ?>
+                                <div class="d-flex align-items-center justify-content-between rounded-3 px-3 py-2 mb-3 small"
+                                     style="background:<?= h($planCatalog[$selectedPlan]['badge_bg']) ?>;color:<?= h($planCatalog[$selectedPlan]['badge_color']) ?>;">
+                                    <span><strong><?= h($planCatalog[$selectedPlan]['label']) ?> Plan</strong> selected (<?= formatINR(getPlanPrice($selectedPlan, $selectedCycle)) ?>/mo)</span>
+                                    <a href="pricing.php" class="fw-semibold text-decoration-none" style="color:inherit;">Change</a>
+                                </div>
+                            <?php endif; ?>
 
                             <div class="mb-3">
                                 <label class="form-label small fw-semibold">Business Name</label>
@@ -520,10 +554,11 @@ $token = csrf_token();
                 <span class="opacity-50">•</span>
                 <span>Multi-Vendor E-Commerce Platform</span>
             </div>
-            <div class="d-flex gap-3">
+            <div class="d-flex gap-3 flex-wrap">
                 <a href="#how-it-works" class="text-decoration-none text-muted">How It Works</a>
                 <a href="#features" class="text-decoration-none text-muted">Features</a>
                 <a href="index.php?store=nordiccraft" class="text-decoration-none text-muted">Demo Store</a>
+                <a href="superadmin/login.php" class="text-decoration-none text-muted"><i class="bi bi-shield-lock me-1"></i>Super Admin</a>
             </div>
         </div>
     </footer>

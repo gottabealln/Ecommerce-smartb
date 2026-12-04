@@ -141,6 +141,18 @@ $logoUrl          = assetUrl($vendor['logo_path']);
 $bannerUrl        = assetUrl($vendor['banner_path']);
 $joinedYear       = !empty($vendor['created_at']) ? date('Y', strtotime($vendor['created_at'])) : date('Y');
 
+// Fetch logged-in buyer profile (if any) to prefill checkout
+$activeBuyer = null;
+if (!empty($_SESSION['buyer_id'])) {
+    try {
+        $bStmt = $pdo->prepare('SELECT id, name, email, phone, address_line, city, state, pincode FROM buyers WHERE id = ? LIMIT 1');
+        $bStmt->execute([(int)$_SESSION['buyer_id']]);
+        $activeBuyer = $bStmt->fetch() ?: null;
+    } catch (Throwable $e) {
+        $activeBuyer = null;
+    }
+}
+
 // Compute live store sale highlights
 $saleCount = 0;
 $maxDiscountPct = 0;
@@ -193,7 +205,7 @@ $productsJson = array_map(static function (array $p): array {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
     <!-- Storefront Theme -->
-    <link href="assets/css/storefront.css" rel="stylesheet">
+    <link href="assets/css/storefront.css?v=20261204" rel="stylesheet">
     <?= renderVendorThemeStyle($vendor) ?>
 </head>
 <body>
@@ -218,56 +230,8 @@ $productsJson = array_map(static function (array $p): array {
         </div>
     <?php endif; ?>
 
-    <!-- Clean Edge-to-Edge Sticky Store Header -->
-    <nav class="store-top-header sticky-top">
-        <div class="container py-2 py-md-3">
-            <div class="d-flex align-items-center justify-content-between gap-3">
-                <!-- Left: Seller Logo + Business Name -->
-                <a href="index.php?store=<?= urlencode($vendor['subdomain']) ?>" class="d-flex align-items-center gap-2 text-decoration-none min-w-0">
-                    <span class="store-brand-mark">
-                        <?php if ($logoUrl): ?>
-                            <img src="<?= h($logoUrl) ?>" alt="<?= h($vendor['name']) ?>">
-                        <?php else: ?>
-                            <?= h($vendor['logo_initials']) ?>
-                        <?php endif; ?>
-                    </span>
-                    <span class="store-brand-name text-truncate"><?= h($vendor['name']) ?></span>
-                </a>
-
-                <!-- Center: Clean Squared Search Bar (Desktop) -->
-                <div class="store-search-box mx-auto d-none d-md-block">
-                    <i class="bi bi-search search-icon"></i>
-                    <input type="search" id="storeSearch" class="form-control" placeholder="Search products in <?= h($vendor['name']) ?>...">
-                </div>
-
-                <!-- Right: Nav Link + Install App + Crisp Cart Button -->
-                <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                    <a href="#products" class="store-nav-link d-none d-lg-inline-flex align-items-center gap-1">
-                        Products
-                    </a>
-                    <button type="button" class="store-nav-link border-0 bg-transparent d-inline-flex align-items-center gap-1" data-pwa-install title="Install Store App" aria-label="Install Store App">
-                        <i class="bi bi-download"></i><span class="d-none d-md-inline">Install App</span>
-                    </button>
-                    <button class="store-cart-btn position-relative" data-bs-toggle="offcanvas" data-bs-target="#cartDrawer" aria-label="Open Cart">
-                        <i class="bi bi-bag-fill"></i>
-                        <span class="d-none d-sm-inline ms-1">Cart</span>
-                        <span id="cartBadge" class="store-cart-badge">0</span>
-                    </button>
-                </div>
-            </div>
-
-            <!-- Integrated Mobile Search Bar -->
-            <div class="d-md-none mt-2 pt-1">
-                <div class="store-search-box w-100" style="max-width: 100%;">
-                    <i class="bi bi-search search-icon"></i>
-                    <input type="search" id="storeSearchMobile" class="form-control" placeholder="Search products...">
-                </div>
-            </div>
-        </div>
-    </nav>
-
-    <!-- HERO SECTION: Unified Business Card with Tucked-In Cover Photo -->
-    <header class="py-3 py-md-4">
+    <!-- HERO SECTION: Unified Business Card Shifted Upwards (No Duplicate Header) -->
+    <header class="pt-2 pt-md-3 pb-3 pb-md-4">
         <div class="container">
             <div class="business-hero-card">
                 <!-- Tucked-In Business Cover Photo -->
@@ -275,10 +239,26 @@ $productsJson = array_map(static function (array $p): array {
                     <?php if ($bannerUrl): ?>
                         <img src="<?= h($bannerUrl) ?>" alt="<?= h($vendor['name']) ?> business photo">
                     <?php endif; ?>
-                    <div class="position-absolute top-0 start-0 end-0 p-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <span class="cover-glass-pill">
+                    <div class="position-absolute top-0 start-0 end-0 p-2 p-md-3 d-flex justify-content-between align-items-center gap-2">
+                        <span class="cover-glass-pill text-truncate" style="max-width: 52%;">
                             <i class="bi bi-shop-window me-1 text-warning"></i><?= h($vendor['business_type'] ?: 'Online Store') ?>
                         </span>
+                        <div class="d-flex align-items-center gap-1 gap-sm-2 flex-shrink-0">
+                            <a href="track.php?store=<?= urlencode($vendor['subdomain']) ?>" class="cover-glass-pill text-decoration-none" title="Track Order">
+                                <i class="bi bi-truck"></i><span class="d-none d-md-inline ms-1">Track</span>
+                            </a>
+                            <a href="buyer-profile.php?store=<?= urlencode($vendor['subdomain']) ?>" class="cover-glass-pill text-decoration-none" title="Buyer Profile & Orders">
+                                <i class="bi bi-person-circle"></i><span class="d-none d-md-inline ms-1"><?= $activeBuyer ? h(explode(' ', $activeBuyer['name'])[0]) : 'Profile' ?></span>
+                            </a>
+                            <button type="button" class="cover-glass-pill border-0 d-none d-lg-inline-flex align-items-center" data-pwa-install title="Install Store App" aria-label="Install Store App">
+                                <i class="bi bi-download"></i><span class="ms-1">Install</span>
+                            </button>
+                            <button type="button" class="cover-glass-pill border-0 position-relative d-inline-flex align-items-center" data-bs-toggle="offcanvas" data-bs-target="#cartDrawer" aria-label="Open Cart" style="background: rgba(255, 122, 0, 0.92);">
+                                <i class="bi bi-bag-fill"></i>
+                                <span class="d-none d-sm-inline ms-1">Cart</span>
+                                <span id="cartBadge" class="badge rounded-pill bg-white text-dark ms-1" style="font-size:0.7rem;">0</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -322,11 +302,21 @@ $productsJson = array_map(static function (array $p): array {
         </div>
     </header>
 
-    <!-- CATEGORY TILES STRIP (Directly Under Hero) -->
-    <?php if (count($categories) > 1): ?>
-    <section class="pb-3" id="categories">
+    <!-- PRODUCT SEARCH BAR (Above Categories, Full-Width on Mobile) -->
+    <section class="pb-2">
         <div class="container">
-            <div class="d-flex gap-2 overflow-auto pb-2" role="group" aria-label="Product categories">
+            <div class="store-search-box products-search-box">
+                <i class="bi bi-search search-icon"></i>
+                <input type="search" id="storeSearch" class="form-control" placeholder="Search products in <?= h($vendor['name']) ?>...">
+            </div>
+        </div>
+    </section>
+
+    <!-- COMPACT CATEGORY PILLS STRIP (Directly Below Search) -->
+    <?php if (count($categories) > 1): ?>
+    <section class="pb-2" id="categories">
+        <div class="container">
+            <div class="d-flex gap-2 overflow-auto py-1 category-scroll-strip" role="group" aria-label="Product categories">
                 <?php foreach ($categories as $idx => $cat): ?>
                     <?php $icon = $categoryIcons[$cat] ?? 'bi-tag'; ?>
                     <button type="button"
@@ -342,10 +332,10 @@ $productsJson = array_map(static function (array $p): array {
     <?php endif; ?>
 
     <!-- PRODUCTS SECTION -->
-    <main id="products" class="py-4">
+    <main id="products" class="py-3 py-md-4">
         <div class="container">
             <!-- Section Header -->
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 mb-md-4">
                 <div>
                     <h2 class="h4 fw-bold mb-0">
                         Best Selling <span class="text-gv-blue">Products</span>
@@ -355,7 +345,7 @@ $productsJson = array_map(static function (array $p): array {
 
                 <div class="d-flex align-items-center gap-2">
                     <select id="sortSelect" class="form-select form-select-sm border-0 shadow-sm"
-                            style="border-radius: 999px; padding: 0.48rem 2.2rem 0.48rem 1rem; background-color: #fff; color: var(--gv-indigo); font-weight: 500;">
+                            style="width: auto; border-radius: 999px; padding: 0.44rem 2.1rem 0.44rem 0.95rem; background-color: #fff; color: var(--gv-indigo); font-weight: 500;">
                         <option value="featured">Sort: Featured</option>
                         <option value="price-asc">Price: Low to High</option>
                         <option value="price-desc">Price: High to Low</option>
@@ -777,29 +767,66 @@ $productsJson = array_map(static function (array $p): array {
                     <form id="buyNowForm">
                         <div class="row g-2 mb-2">
                             <div class="col-6">
-                                <label class="form-label small fw-semibold mb-1">Full Name</label>
-                                <input type="text" class="form-control form-control-sm rounded-3" required placeholder="Your name">
+                                <label class="form-label small fw-semibold mb-1">Full Name *</label>
+                                <input type="text" name="buyer_name" class="form-control form-control-sm rounded-3" required
+                                       placeholder="Your name" value="<?= h($activeBuyer['name'] ?? '') ?>">
                             </div>
                             <div class="col-6">
-                                <label class="form-label small fw-semibold mb-1">Phone Number</label>
-                                <input type="tel" class="form-control form-control-sm rounded-3" required placeholder="+91 98765 43210">
+                                <label class="form-label small fw-semibold mb-1">Phone Number *</label>
+                                <input type="tel" name="buyer_phone" class="form-control form-control-sm rounded-3" required
+                                       placeholder="+91 98765 43210" value="<?= h($activeBuyer['phone'] ?? '') ?>">
                             </div>
                         </div>
                         <div class="mb-2">
-                            <label class="form-label small fw-semibold mb-1">Delivery Address</label>
-                            <textarea class="form-control form-control-sm rounded-3" rows="2" required placeholder="House/Flat, Street, City, Pincode"></textarea>
+                            <label class="form-label small fw-semibold mb-1">Email (for order history &amp; tracking)</label>
+                            <input type="email" name="buyer_email" class="form-control form-control-sm rounded-3"
+                                   placeholder="you@example.com" value="<?= h($activeBuyer['email'] ?? '') ?>">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold mb-1">Delivery Address *</label>
+                            <textarea name="shipping_address" class="form-control form-control-sm rounded-3" rows="2" required
+                                      placeholder="House/Flat, Street, Area"><?= h($activeBuyer['address_line'] ?? '') ?></textarea>
+                        </div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">City</label>
+                                <input type="text" name="city" class="form-control form-control-sm rounded-3"
+                                       placeholder="Bengaluru" value="<?= h($activeBuyer['city'] ?? '') ?>">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">Pincode</label>
+                                <input type="text" name="pincode" class="form-control form-control-sm rounded-3"
+                                       placeholder="560038" value="<?= h($activeBuyer['pincode'] ?? '') ?>">
+                            </div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label small fw-semibold mb-1">Payment Method</label>
-                            <select class="form-select form-select-sm rounded-3">
+                            <select name="payment_method" class="form-select form-select-sm rounded-3">
                                 <option value="cod">Cash on Delivery (COD)</option>
                                 <option value="upi">UPI / GPay / PhonePe</option>
                             </select>
                         </div>
-                        <button type="submit" class="btn btn-gv-primary w-100 py-2">
+                        <div id="bnErrorBox" class="alert alert-danger py-2 px-3 small rounded-3 d-none mb-2"></div>
+                        <button type="submit" id="bnSubmitBtn" class="btn btn-gv-primary w-100 py-2">
                             Confirm Order <i class="bi bi-check2-circle ms-1"></i>
                         </button>
                     </form>
+                    <div id="bnSuccessBox" class="text-center py-3 d-none">
+                        <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-2"
+                             style="width:56px;height:56px;background:#ECFDF5;color:#047857;font-size:1.6rem;">
+                            <i class="bi bi-check-lg"></i>
+                        </div>
+                        <h5 class="fw-bold mb-1">Order Placed Successfully!</h5>
+                        <p class="small text-muted mb-2">Save your Order ID to track delivery status anytime:</p>
+                        <div class="fw-bold font-monospace fs-5 text-primary py-2 px-3 rounded-3 d-inline-block mb-3"
+                             style="background:#EBF2FF;" id="bnOrderCode">SB-2026-0000</div>
+                        <div class="d-flex flex-column gap-2">
+                            <a href="#" id="bnTrackLink" class="btn btn-gv-primary w-100 py-2">
+                                <i class="bi bi-truck me-1"></i>Track My Order Now
+                            </a>
+                            <button type="button" class="btn btn-light border rounded-pill btn-sm" data-bs-dismiss="modal">Continue Shopping</button>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -820,8 +847,7 @@ $productsJson = array_map(static function (array $p): array {
                     <span class="text-gv-muted fw-medium">Subtotal</span>
                     <span id="cartSubtotal" class="h5 fw-bold text-gv-blue mb-0">₹0</span>
                 </div>
-                <button id="checkoutBtn" class="btn btn-gv-primary w-100 py-2" disabled
-                        onclick="alert('Checkout flow will be built in the next phase!');">
+                <button id="checkoutBtn" class="btn btn-gv-primary w-100 py-2" disabled>
                     Proceed to Checkout <i class="bi bi-arrow-right ms-1"></i>
                 </button>
             </div>
@@ -830,7 +856,9 @@ $productsJson = array_map(static function (array $p): array {
 
     <!-- Bootstrap JS & Storefront Script -->
     <script>
-        window.SMARTB_PRODUCTS = <?= json_encode($productsJson, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        window.SMARTB_PRODUCTS   = <?= json_encode($productsJson, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        window.SMARTB_VENDOR_ID  = <?= (int)($vendor['id'] ?? 0) ?>;
+        window.SMARTB_STORE_SLUG = <?= json_encode($vendor['subdomain'] ?? '') ?>;
     </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="assets/js/storefront.js"></script>
