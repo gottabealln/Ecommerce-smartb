@@ -134,17 +134,24 @@
         let pushAuth     = '';
         try {
             if ('serviceWorker' in navigator && 'PushManager' in window) {
+                await navigator.serviceWorker.register('./sw.js', { scope: './' });
                 const reg = await navigator.serviceWorker.ready;
                 const keyResp = await fetch('api/notifications.php?action=vapid_public_key', { cache: 'no-store' });
                 const keyData = await keyResp.json();
                 if (keyData.ok && keyData.public_key) {
+                    const appKeyBytes = urlBase64ToUint8Array(keyData.public_key);
                     let sub = await reg.pushManager.getSubscription();
-                    if (!sub) {
-                        sub = await reg.pushManager.subscribe({
-                            userVisibleOnly: true,
-                            applicationServerKey: urlBase64ToUint8Array(keyData.public_key),
-                        });
+                    if (sub) {
+                        // Re-subscribe cleanly if VAPID key changed (e.g. after server deploy)
+                        try {
+                            await sub.unsubscribe();
+                        } catch {}
+                        sub = null;
                     }
+                    sub = await reg.pushManager.subscribe({
+                        userVisibleOnly: true,
+                        applicationServerKey: appKeyBytes,
+                    });
                     const subJson = sub.toJSON();
                     pushEndpoint  = subJson.endpoint || '';
                     pushP256dh    = (subJson.keys && subJson.keys.p256dh) || '';
@@ -291,7 +298,10 @@
         });
     });
 
-    // Show opt-in prompt after 1.5s & poll every 10s
+    // Show opt-in prompt after 1.5s, ensure SW is registered, & poll every 10s
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+    }
     setTimeout(renderOptInPrompt, 1500);
     setInterval(pollNotifications, 10000);
 })();

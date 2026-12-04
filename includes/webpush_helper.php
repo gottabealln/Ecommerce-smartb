@@ -51,11 +51,15 @@ function getVapidKeys(): ?array {
         ];
     }
 
-    $keyFile = __DIR__ . '/vapid_keys.json';
-    if (file_exists($keyFile)) {
-        $json = json_decode((string)file_get_contents($keyFile), true);
-        if (is_array($json) && !empty($json['public_key']) && !empty($json['private_pem'])) {
-            return $json;
+    $localKeyFile = __DIR__ . '/vapid_keys.json';
+    $tmpKeyFile   = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'smartb_vapid_keys.json';
+
+    foreach ([$localKeyFile, $tmpKeyFile] as $candidate) {
+        if (file_exists($candidate)) {
+            $json = json_decode((string)@file_get_contents($candidate), true);
+            if (is_array($json) && !empty($json['public_key']) && !empty($json['private_pem'])) {
+                return $json;
+            }
         }
     }
 
@@ -90,7 +94,12 @@ function getVapidKeys(): ?array {
         'private_pem' => $privPem,
     ];
 
-    @file_put_contents($keyFile, json_encode($keys, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    $encoded = json_encode($keys, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    if (@is_writable(__DIR__)) {
+        @file_put_contents($localKeyFile, $encoded);
+    } else {
+        @file_put_contents($tmpKeyFile, $encoded);
+    }
     return $keys;
 }
 
