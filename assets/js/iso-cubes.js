@@ -13,9 +13,9 @@
     const ctx = canvas.getContext('2d');
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const COBALT = [30, 92, 214];
-    const SAPPHIRE = [70, 140, 255];
-    const TANGERINE = [255, 132, 18];
+    const DARK_SLATE = [18, 34, 72];
+    const DEEP_COBALT = [26, 62, 138];
+    const TANGERINE = [255, 122, 0];
 
     let W = 0, H = 0, dpr = 1, S = 64;
     const SQ3 = Math.sqrt(3);
@@ -160,62 +160,65 @@
                 z += ring * 1.9;
                 z = Math.max(0.3, z);
 
-                // Color: cobalt -> sapphire -> tangerine by screen position + energy
+                // Dark-mode color: obsidian slate -> deep cobalt -> glowing tangerine on hover/click
                 const px = gx / W;
-                let ct = Math.min(1, Math.max(0, px * 0.9 + (j - i) * 0.015 + 0.04));
-                let base = ct < 0.55 ? mix(COBALT, SAPPHIRE, ct / 0.55) : mix(SAPPHIRE, TANGERINE, (ct - 0.55) / 0.45);
-                const energy = Math.min(1, hv * 1.1 + ring * 0.8);
-                base = mix(base, TANGERINE, energy * 0.85);
+                let ct = Math.min(1, Math.max(0, px * 0.85 + (j - i) * 0.014 + 0.08));
+                let base = ct < 0.72
+                    ? mix(DARK_SLATE, DEEP_COBALT, ct / 0.72)
+                    : mix(DEEP_COBALT, [95, 58, 72], (ct - 0.72) / 0.28);
+                const energy = Math.min(1, hv * 1.15 + ring * 0.9);
+                base = mix(base, TANGERINE, energy * 0.92);
                 const lift = Math.min(1, z / 2.2);
-                // Calm zone: wash cubes toward pale ice-blue behind the text, flatten their height
+                // Calm zone: dim slightly into midnight navy behind white text
                 const calm = calmAmount(gx, gy - z * S * 0.5) * (1 - Math.min(1, energy * 1.2));
-                base = mix(base, [196, 214, 245], calm * 0.75);
-                const white = 0.34 - lift * 0.14 + calm * 0.28;
-                if (calm > 0) z = 0.3 + (z - 0.3) * (1 - calm * 0.7);
+                base = mix(base, [11, 22, 50], calm * 0.65);
+                if (calm > 0) z = 0.3 + (z - 0.3) * (1 - calm * 0.65);
 
                 const topY = gy - z * S;
 
-                // Soft ground tile
+                // Subtle dark floor tile
                 ctx.beginPath();
                 ctx.moveTo(gx, gy - half * th);
                 ctx.lineTo(gx + half * tw, gy);
                 ctx.lineTo(gx, gy + half * th);
                 ctx.lineTo(gx - half * tw, gy);
                 ctx.closePath();
-                ctx.fillStyle = 'rgba(0, 59, 149, 0.045)';
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
                 ctx.fill();
 
-                // Right face
+                // Right face (deepest shadow)
                 ctx.beginPath();
                 ctx.moveTo(gx + half * tw, topY);
                 ctx.lineTo(gx, topY + half * th);
                 ctx.lineTo(gx, gy + half * th);
                 ctx.lineTo(gx + half * tw, gy);
                 ctx.closePath();
-                ctx.fillStyle = shade(base, 0.70, white * 0.55);
+                ctx.fillStyle = shade(base, 0.52, 0.01);
                 ctx.fill();
 
-                // Left face
+                // Left face (mid tone)
                 ctx.beginPath();
                 ctx.moveTo(gx - half * tw, topY);
                 ctx.lineTo(gx, topY + half * th);
                 ctx.lineTo(gx, gy + half * th);
                 ctx.lineTo(gx - half * tw, gy);
                 ctx.closePath();
-                ctx.fillStyle = shade(base, 0.88, white * 0.8);
+                ctx.fillStyle = shade(base, 0.78, 0.03);
                 ctx.fill();
 
-                // Top face
+                // Top face (lit surface + crisp edge highlight)
                 ctx.beginPath();
                 ctx.moveTo(gx, topY - half * th);
                 ctx.lineTo(gx + half * tw, topY);
                 ctx.lineTo(gx, topY + half * th);
                 ctx.lineTo(gx - half * tw, topY);
                 ctx.closePath();
-                ctx.fillStyle = shade(base, 1.0, white + 0.16);
+                ctx.fillStyle = shade(base, 1.05 + lift * 0.14, 0.06 + energy * 0.12);
                 ctx.fill();
                 ctx.lineWidth = 1;
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+                ctx.strokeStyle = energy > 0.15
+                    ? `rgba(255, 190, 120, ${0.35 + energy * 0.45})`
+                    : 'rgba(130, 175, 255, 0.22)';
                 ctx.stroke();
             }
         }

@@ -42,10 +42,10 @@ body {
     display: flex;
     flex-direction: column;
     background:
-        radial-gradient(circle at 18% 40%, rgba(0, 59, 149, 0.10) 0%, transparent 52%),
-        radial-gradient(circle at 85% 30%, rgba(255, 122, 0, 0.12) 0%, transparent 48%),
-        linear-gradient(180deg, #F7FAFF 0%, #EAF1FD 100%);
-    border-bottom: 1px solid var(--smartb-border);
+        radial-gradient(circle at 18% 35%, rgba(0, 59, 149, 0.36) 0%, transparent 52%),
+        radial-gradient(circle at 86% 28%, rgba(255, 122, 0, 0.20) 0%, transparent 48%),
+        linear-gradient(180deg, #050B1C 0%, #0A1636 100%);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .below-fold-sheet {
