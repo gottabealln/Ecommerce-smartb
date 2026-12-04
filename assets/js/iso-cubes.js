@@ -35,6 +35,33 @@
         canvas.height = Math.floor(H * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         S = Math.max(46, Math.min(86, W / 10.5));
+        measureTextZone();
+    }
+
+    // "Calm zone": cubes behind the hero copy fade to soft pastel tints so text stays crisp
+    const textZone = { x0: 0, y0: 0, x1: 0, y1: 0, on: false };
+    function measureTextZone() {
+        const el = hero.querySelector('.hero-copy-panel');
+        if (!el) { textZone.on = false; return; }
+        const hr = hero.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const pad = S * 0.6;
+        textZone.x0 = r.left - hr.left - pad;
+        textZone.x1 = r.right - hr.left + pad;
+        textZone.y0 = r.top - hr.top - pad;
+        textZone.y1 = r.bottom - hr.top + pad;
+        textZone.on = true;
+    }
+
+    // 1 = fully inside the text zone, 0 = outside (soft edge)
+    function calmAmount(x, y) {
+        if (!textZone.on) return 0;
+        const fall = S * 1.6;
+        const dx = Math.max(textZone.x0 - x, 0, x - textZone.x1);
+        const dy = Math.max(textZone.y0 - y, 0, y - textZone.y1);
+        const d = Math.sqrt(dx * dx + dy * dy);
+        const k = Math.max(0, 1 - d / fall);
+        return k * k * (3 - 2 * k);
     }
 
     function mix(a, b, t) {
@@ -140,7 +167,11 @@
                 const energy = Math.min(1, hv * 1.1 + ring * 0.8);
                 base = mix(base, TANGERINE, energy * 0.85);
                 const lift = Math.min(1, z / 2.2);
-                const white = 0.34 - lift * 0.14;
+                // Calm zone: wash cubes toward pale ice-blue behind the text, flatten their height
+                const calm = calmAmount(gx, gy - z * S * 0.5) * (1 - Math.min(1, energy * 1.2));
+                base = mix(base, [196, 214, 245], calm * 0.75);
+                const white = 0.34 - lift * 0.14 + calm * 0.28;
+                if (calm > 0) z = 0.3 + (z - 0.3) * (1 - calm * 0.7);
 
                 const topY = gy - z * S;
 
@@ -198,6 +229,8 @@
 
     resize();
     window.addEventListener('resize', resize);
+    window.addEventListener('load', measureTextZone);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureTextZone);
 
     if ('IntersectionObserver' in window) {
         new IntersectionObserver((entries) => {

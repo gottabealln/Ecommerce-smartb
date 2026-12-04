@@ -565,7 +565,7 @@ $token = csrf_token();
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="assets/js/iso-cubes.js?v=1"></script>
+    <script src="assets/js/iso-cubes.js?v=2"></script>
     <script src="assets/js/pwa-install.js"></script>
     <script>
         const tabLogin   = document.getElementById('tabLogin');
