@@ -205,7 +205,7 @@ $productsJson = array_map(static function (array $p): array {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
     <!-- Storefront Theme -->
-    <link href="assets/css/storefront.css?v=20261204" rel="stylesheet">
+    <link href="assets/css/storefront.css?v=20261204c" rel="stylesheet">
     <?= renderVendorThemeStyle($vendor) ?>
 </head>
 <body>
@@ -263,16 +263,64 @@ $productsJson = array_map(static function (array $p): array {
                 </div>
 
                 <!-- Seamless Lower White Body with Overlapping Logo -->
+                <?php
+                    $storeEmail   = trim((string)($vendor['contact_email'] ?: ($vendor['owner_email'] ?? '')));
+                    $storeWaRaw   = trim((string)($vendor['whatsapp'] ?: ($vendor['phone'] ?? '')));
+                    $storeWaClean = preg_replace('/[^0-9]/', '', $storeWaRaw);
+                    $storeAddr    = trim((string)($vendor['address'] ?: ($vendor['location'] ?? '')));
+                ?>
                 <div class="business-profile-body">
                     <div class="d-flex flex-column flex-sm-row align-items-start gap-3 gap-md-4">
-                        <div class="seller-hero-avatar">
-                            <?php if ($logoUrl): ?>
-                                <img src="<?= h($logoUrl) ?>" alt="<?= h($vendor['name']) ?> logo">
-                            <?php else: ?>
-                                <?= h($vendor['logo_initials']) ?>
-                            <?php endif; ?>
+                        <div class="d-flex align-items-end justify-content-between w-100 d-sm-block" style="width: auto;">
+                            <div class="seller-hero-avatar">
+                                <?php if ($logoUrl): ?>
+                                    <img src="<?= h($logoUrl) ?>" alt="<?= h($vendor['name']) ?> logo">
+                                <?php else: ?>
+                                    <?= h($vendor['logo_initials']) ?>
+                                <?php endif; ?>
+                            </div>
+                            <!-- Mobile: Small Contact Buttons right beside Logo / above Heading -->
+                            <div class="d-flex d-sm-none align-items-center gap-1 pb-1">
+                                <?php if ($storeAddr !== ''): ?>
+                                    <button type="button" class="hero-quick-btn" data-bs-toggle="modal" data-bs-target="#addressModal" title="View Business Address">
+                                        <i class="bi bi-geo-alt-fill"></i><span>Address</span>
+                                    </button>
+                                <?php endif; ?>
+                                <?php if ($storeEmail !== ''): ?>
+                                    <a href="mailto:<?= h($storeEmail) ?>" class="hero-quick-btn" title="Email <?= h($vendor['name']) ?>">
+                                        <i class="bi bi-envelope-fill"></i><span>Email</span>
+                                    </a>
+                                <?php endif; ?>
+                                <?php if ($storeWaClean !== ''): ?>
+                                    <a href="https://wa.me/<?= h($storeWaClean) ?>?text=<?= urlencode('Hi ' . $vendor['name'] . ', I have a question about your store.') ?>"
+                                       target="_blank" rel="noopener" class="hero-quick-btn is-wa" title="Chat on WhatsApp">
+                                        <i class="bi bi-whatsapp"></i><span>WhatsApp</span>
+                                    </a>
+                                <?php endif; ?>
+                            </div>
                         </div>
+
                         <div class="flex-grow-1">
+                            <!-- Desktop: Small Contact Buttons directly above Store Heading -->
+                            <div class="d-none d-sm-flex flex-wrap align-items-center gap-2 mb-2">
+                                <?php if ($storeAddr !== ''): ?>
+                                    <button type="button" class="hero-quick-btn" data-bs-toggle="modal" data-bs-target="#addressModal" title="View Business Address">
+                                        <i class="bi bi-geo-alt-fill"></i><span>Address</span>
+                                    </button>
+                                <?php endif; ?>
+                                <?php if ($storeEmail !== ''): ?>
+                                    <a href="mailto:<?= h($storeEmail) ?>" class="hero-quick-btn" title="Email <?= h($vendor['name']) ?>">
+                                        <i class="bi bi-envelope-fill"></i><span>Email</span>
+                                    </a>
+                                <?php endif; ?>
+                                <?php if ($storeWaClean !== ''): ?>
+                                    <a href="https://wa.me/<?= h($storeWaClean) ?>?text=<?= urlencode('Hi ' . $vendor['name'] . ', I have a question about your store.') ?>"
+                                       target="_blank" rel="noopener" class="hero-quick-btn is-wa" title="Chat on WhatsApp">
+                                        <i class="bi bi-whatsapp"></i><span>WhatsApp</span>
+                                    </a>
+                                <?php endif; ?>
+                            </div>
+
                             <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                                 <h1 class="fw-bold mb-0" style="font-size: clamp(1.5rem, 2.5vw, 2.2rem);">
                                     <?= h($vendor['name']) ?>
@@ -447,6 +495,155 @@ $productsJson = array_map(static function (array $p): array {
                 <p class="mt-2 mb-0 fw-semibold">No products match your search</p>
                 <small class="text-gv-muted">Try another category or clear your search term.</small>
             </div>
+
+            <?php
+            $featuredProducts   = array_values(array_filter($products, fn($p) => !empty($p['is_featured'])));
+            $newArrivalProducts = array_values(array_filter($products, fn($p) => !empty($p['is_new_arrival'])));
+            if (!empty($featuredProducts) || !empty($newArrivalProducts)):
+                $defaultTab = !empty($featuredProducts) ? 'featured' : 'new';
+            ?>
+            <!-- FEATURED ITEMS & NEW ARRIVALS TABBED SHOWCASE -->
+            <section id="showcase" class="mt-5">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h2 class="h4 fw-bold mb-0">
+                            Store <span class="text-gv-blue">Highlights</span>
+                        </h2>
+                        <small class="text-gv-muted">Curated picks &amp; latest drops from <?= h($vendor['name']) ?></small>
+                    </div>
+                    <ul class="nav showcase-tabs-pill" id="showcaseTabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link <?= $defaultTab === 'featured' ? 'active' : '' ?>"
+                                    id="tab-featured-btn" data-bs-toggle="pill" data-bs-target="#pane-featured" type="button" role="tab">
+                                <i class="bi bi-star-fill"></i>
+                                <span>Featured</span>
+                                <span class="showcase-count"><?= count($featuredProducts) ?></span>
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link <?= $defaultTab === 'new' ? 'active' : '' ?>"
+                                    id="tab-new-btn" data-bs-toggle="pill" data-bs-target="#pane-new" type="button" role="tab">
+                                <i class="bi bi-lightning-fill"></i>
+                                <span>New Arrivals</span>
+                                <span class="showcase-count"><?= count($newArrivalProducts) ?></span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="tab-content">
+                    <!-- Featured Items Pane -->
+                    <div class="tab-pane fade <?= $defaultTab === 'featured' ? 'show active' : '' ?>" id="pane-featured" role="tabpanel">
+                        <?php if (empty($featuredProducts)): ?>
+                            <div class="text-center py-4 bg-white rounded-4 shadow-sm small text-gv-muted">
+                                No featured items selected yet.
+                            </div>
+                        <?php else: ?>
+                            <div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 g-3 g-md-4">
+                                <?php foreach ($featuredProducts as $p):
+                                    $imgUrl      = assetUrl($p['image_path']) ?: 'https://placehold.co/600x600/F5F4FF/5B63FF?text=No+Image';
+                                    $productLink = 'product.php?id=' . (int)$p['id'] . '&store=' . urlencode($vendor['subdomain']);
+                                ?>
+                                    <div class="col">
+                                        <article class="gv-product-card">
+                                            <div class="gv-product-thumb">
+                                                <a href="<?= h($productLink) ?>" class="d-block w-100 h-100">
+                                                    <img src="<?= h($imgUrl) ?>" alt="<?= h($p['name']) ?>" loading="lazy">
+                                                </a>
+                                                <span class="gv-badge badge-accent">Featured</span>
+                                            </div>
+                                            <div class="d-flex flex-column flex-grow-1 px-1">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="text-gv-muted" style="font-size: 0.74rem; font-weight: 500;"><?= h($p['category']) ?></span>
+                                                    <span style="font-size: 0.74rem;" class="text-gv-muted"><i class="bi bi-star-fill text-warning me-1"></i><?= number_format((float)$p['rating'], 1) ?></span>
+                                                </div>
+                                                <h3 class="gv-product-title">
+                                                    <a href="<?= h($productLink) ?>" class="text-decoration-none" style="color:inherit;"><?= h($p['name']) ?></a>
+                                                </h3>
+                                                <div class="mt-auto pt-2">
+                                                    <div class="d-flex flex-wrap align-items-baseline gap-1">
+                                                        <span class="gv-price"><?= formatINR((float)$p['price']) ?></span>
+                                                        <?php if ($p['original_price'] !== null && (float)$p['original_price'] > (float)$p['price']):
+                                                            $savePct = (int)round((((float)$p['original_price'] - (float)$p['price']) / (float)$p['original_price']) * 100);
+                                                        ?>
+                                                            <span class="gv-price-old"><?= formatINR((float)$p['original_price']) ?></span>
+                                                            <span class="save-tag"><?= $savePct ?>% OFF</span>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                    <div class="card-actions-row">
+                                                        <button type="button" class="btn-card-cart add-to-cart-btn" data-id="<?= (int)$p['id'] ?>">
+                                                            <i class="bi bi-bag-plus"></i><span>Add to Cart</span>
+                                                        </button>
+                                                        <button type="button" class="btn-card-buy buy-now-btn" data-id="<?= (int)$p['id'] ?>">
+                                                            <i class="bi bi-lightning-charge-fill"></i><span>Buy Now</span>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </article>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+
+                    <!-- New Arrivals Pane -->
+                    <div class="tab-pane fade <?= $defaultTab === 'new' ? 'show active' : '' ?>" id="pane-new" role="tabpanel">
+                        <?php if (empty($newArrivalProducts)): ?>
+                            <div class="text-center py-4 bg-white rounded-4 shadow-sm small text-gv-muted">
+                                No new arrivals added yet.
+                            </div>
+                        <?php else: ?>
+                            <div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 g-3 g-md-4">
+                                <?php foreach ($newArrivalProducts as $p):
+                                    $imgUrl      = assetUrl($p['image_path']) ?: 'https://placehold.co/600x600/F5F4FF/5B63FF?text=No+Image';
+                                    $productLink = 'product.php?id=' . (int)$p['id'] . '&store=' . urlencode($vendor['subdomain']);
+                                ?>
+                                    <div class="col">
+                                        <article class="gv-product-card">
+                                            <div class="gv-product-thumb">
+                                                <a href="<?= h($productLink) ?>" class="d-block w-100 h-100">
+                                                    <img src="<?= h($imgUrl) ?>" alt="<?= h($p['name']) ?>" loading="lazy">
+                                                </a>
+                                                <span class="gv-badge badge-dark">New</span>
+                                            </div>
+                                            <div class="d-flex flex-column flex-grow-1 px-1">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="text-gv-muted" style="font-size: 0.74rem; font-weight: 500;"><?= h($p['category']) ?></span>
+                                                    <span style="font-size: 0.74rem;" class="text-gv-muted"><i class="bi bi-star-fill text-warning me-1"></i><?= number_format((float)$p['rating'], 1) ?></span>
+                                                </div>
+                                                <h3 class="gv-product-title">
+                                                    <a href="<?= h($productLink) ?>" class="text-decoration-none" style="color:inherit;"><?= h($p['name']) ?></a>
+                                                </h3>
+                                                <div class="mt-auto pt-2">
+                                                    <div class="d-flex flex-wrap align-items-baseline gap-1">
+                                                        <span class="gv-price"><?= formatINR((float)$p['price']) ?></span>
+                                                        <?php if ($p['original_price'] !== null && (float)$p['original_price'] > (float)$p['price']):
+                                                            $savePct = (int)round((((float)$p['original_price'] - (float)$p['price']) / (float)$p['original_price']) * 100);
+                                                        ?>
+                                                            <span class="gv-price-old"><?= formatINR((float)$p['original_price']) ?></span>
+                                                            <span class="save-tag"><?= $savePct ?>% OFF</span>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                    <div class="card-actions-row">
+                                                        <button type="button" class="btn-card-cart add-to-cart-btn" data-id="<?= (int)$p['id'] ?>">
+                                                            <i class="bi bi-bag-plus"></i><span>Add to Cart</span>
+                                                        </button>
+                                                        <button type="button" class="btn-card-buy buy-now-btn" data-id="<?= (int)$p['id'] ?>">
+                                                            <i class="bi bi-lightning-charge-fill"></i><span>Buy Now</span>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </article>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </section>
+            <?php endif; ?>
 
             <!-- Relocated Sales & Deals Promo Banner (Below Products Grid) -->
             <section class="mt-5">
@@ -741,6 +938,49 @@ $productsJson = array_map(static function (array $p): array {
                         </div>
                         <button type="submit" class="btn btn-gv-primary w-100">Send Message</button>
                     </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Business Address Popup Modal -->
+    <div class="modal fade" id="addressModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 22px;">
+                <div class="modal-header border-0 pb-1">
+                    <h5 class="modal-title fw-bold fs-6 d-flex align-items-center gap-2">
+                        <i class="bi bi-geo-alt-fill text-gv-blue"></i> Store Address
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body pt-2">
+                    <div class="fw-bold small mb-1"><?= h($vendor['name']) ?></div>
+                    <?php if (!empty($vendor['address'])): ?>
+                        <p class="small text-gv-muted mb-2"><?= h($vendor['address']) ?></p>
+                    <?php endif; ?>
+                    <?php if (!empty($vendor['location'])): ?>
+                        <div class="small text-gv-muted mb-2">
+                            <i class="bi bi-pin-map me-1 text-gv-blue"></i><?= h($vendor['location']) ?>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (!empty($vendor['business_hours'])): ?>
+                        <div class="small text-gv-muted mb-2">
+                            <i class="bi bi-clock me-1 text-gv-blue"></i><?= h($vendor['business_hours']) ?>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (!empty($vendor['phone'])): ?>
+                        <div class="small text-gv-muted mb-3">
+                            <i class="bi bi-telephone me-1 text-gv-blue"></i>
+                            <a href="tel:<?= h($vendor['phone']) ?>" class="text-decoration-none text-dark fw-semibold"><?= h($vendor['phone']) ?></a>
+                        </div>
+                    <?php endif; ?>
+                    <?php $mapsQuery = trim(($vendor['address'] ?? '') . ' ' . ($vendor['location'] ?? '')); ?>
+                    <?php if ($mapsQuery !== ''): ?>
+                        <a href="https://www.google.com/maps/search/?api=1&query=<?= urlencode($mapsQuery) ?>"
+                           target="_blank" rel="noopener" class="btn btn-gv-primary btn-sm w-100">
+                            <i class="bi bi-map me-1"></i>Open in Google Maps
+                        </a>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>

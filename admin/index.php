@@ -240,7 +240,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                     badge = :badge,
                     badge_type = :badge_type,
                     image_path = :image_path,
-                    description = :description
+                    description = :description,
+                    is_featured = :is_featured,
+                    is_new_arrival = :is_new_arrival
                 WHERE id = :id AND vendor_id = :vendor_id
             ');
             $stmt->execute([
@@ -253,6 +255,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                 ':badge_type'     => $badgeType,
                 ':image_path'     => $imagePath,
                 ':description'    => $description,
+                ':is_featured'    => !empty($_POST['is_featured']) ? 1 : 0,
+                ':is_new_arrival' => !empty($_POST['is_new_arrival']) ? 1 : 0,
                 ':id'             => $productId,
                 ':vendor_id'      => $activeVendorId,
             ]);
@@ -276,10 +280,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
             $stmt = $pdo->prepare('
                 INSERT INTO products (
                     vendor_id, name, category, price, original_price, stock,
-                    badge, badge_type, image_path, description, is_active
+                    badge, badge_type, image_path, description, is_active, is_featured, is_new_arrival
                 ) VALUES (
                     :vendor_id, :name, :category, :price, :original_price, :stock,
-                    :badge, :badge_type, :image_path, :description, 1
+                    :badge, :badge_type, :image_path, :description, 1, :is_featured, :is_new_arrival
                 )
             ');
             $stmt->execute([
@@ -293,6 +297,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                 ':badge_type'     => $badgeType,
                 ':image_path'     => $imagePath,
                 ':description'    => $description,
+                ':is_featured'    => !empty($_POST['is_featured']) ? 1 : 0,
+                ':is_new_arrival' => !empty($_POST['is_new_arrival']) ? 1 : 0,
             ]);
             $savedProductId = (int)$pdo->lastInsertId();
             setFlash('success', 'Added "' . $name . '" to your live store!');
@@ -505,15 +511,29 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <link href="assets/admin.css" rel="stylesheet">
+    <link href="assets/admin.css?v=20261204b" rel="stylesheet">
 </head>
 <body>
+
+    <?php if (!empty($_SESSION['superadmin_auth']) && !empty($_SESSION['superadmin_impersonating'])): ?>
+        <div class="py-2 px-3" style="background: linear-gradient(90deg, #003B95 0%, #07193A 100%); color: #fff;">
+            <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+                <div>
+                    <span class="badge rounded-pill me-2" style="background:#FF7A00;color:#fff;">Super Admin Mode</span>
+                    <span>Editing seller store: <strong><?= h($vendor['name']) ?></strong> (<?= h($vendor['subdomain']) ?>.smartb.in)</span>
+                </div>
+                <a href="../superadmin/index.php?exit_impersonate=1" class="btn btn-sm btn-light rounded-pill px-3 fw-semibold">
+                    <i class="bi bi-arrow-left me-1"></i>Back to Super Admin
+                </a>
+            </div>
+        </div>
+    <?php endif; ?>
 
     <!-- Modern Top Studio Bar (Replaces Traditional Sidebar) -->
     <header class="studio-topbar py-3">
         <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
             <!-- Brand & Store Pill -->
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2 studio-brand-block">
                 <span class="d-inline-flex align-items-center justify-content-center rounded-circle text-white"
                       style="width:38px;height:38px;background:linear-gradient(135deg,#003B95,#FF7A00);box-shadow:0 6px 16px rgba(0,59,149,0.22);">
                     <i class="bi bi-shop"></i>
@@ -564,23 +584,20 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                 </a>
             </div>
 
-            <!-- Right Quick Actions -->
-            <div class="d-flex align-items-center gap-2">
-                <button type="button" class="btn btn-gv-primary btn-sm" id="openAddProductBtn">
-                    <i class="bi bi-plus-lg me-1"></i>Add Product
+            <!-- Right Quick Actions (icon-only on mobile) -->
+            <div class="studio-actions">
+                <button type="button" class="studio-action-btn is-primary" id="openAddProductBtn" title="Add Product">
+                    <i class="bi bi-plus-lg"></i><span>Add Product</span>
                 </button>
                 <a href="../index.php?store=<?= urlencode($vendor['subdomain'] ?? '') ?>"
-                   target="_blank"
-                   class="btn btn-gv-soft btn-sm">
-                    <i class="bi bi-box-arrow-up-right me-1"></i>Live Store
+                   target="_blank" class="studio-action-btn" title="Live Store">
+                    <i class="bi bi-box-arrow-up-right"></i><span>Live Store</span>
                 </a>
-                <button type="button" class="btn btn-gv-soft btn-sm d-none d-sm-inline-flex align-items-center gap-1" data-pwa-install title="Install Seller App">
-                    <i class="bi bi-download"></i>Install App
+                <button type="button" class="studio-action-btn d-none d-md-inline-flex" data-pwa-install title="Install Seller App">
+                    <i class="bi bi-download"></i><span>Install App</span>
                 </button>
-                <a href="../logout.php"
-                   class="btn btn-gv-soft btn-sm text-danger"
-                   title="Log out">
-                    <i class="bi bi-box-arrow-right"></i>
+                <a href="../logout.php" class="studio-action-btn is-danger" title="Log out">
+                    <i class="bi bi-box-arrow-right"></i><span class="d-none d-lg-inline">Log out</span>
                 </a>
             </div>
         </div>
@@ -821,6 +838,8 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                         'image_path'     => $p['image_path'] ?? '',
                         'preview_url'    => $thumb,
                         'description'    => $p['description'] ?? '',
+                        'is_featured'    => !empty($p['is_featured']) ? 1 : 0,
+                        'is_new_arrival' => !empty($p['is_new_arrival']) ? 1 : 0,
                     ];
                     ?>
                     <div class="col admin-prod-col"
@@ -829,10 +848,17 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                         <article class="studio-product-card">
                             <div class="studio-product-img">
                                 <img src="<?= h($thumb) ?>" alt="<?= h($p['name']) ?>" loading="lazy">
-                                <?php if (!empty($p['badge'])): ?>
-                                    <span class="badge rounded-pill position-absolute top-0 start-0 m-2"
-                                          style="background:var(--gv-indigo);"><?= h($p['badge']) ?></span>
-                                <?php endif; ?>
+                                <div class="position-absolute top-0 start-0 m-2 d-flex flex-wrap gap-1">
+                                    <?php if (!empty($p['badge'])): ?>
+                                        <span class="badge rounded-pill" style="background:var(--gv-indigo);"><?= h($p['badge']) ?></span>
+                                    <?php endif; ?>
+                                    <?php if (!empty($p['is_featured'])): ?>
+                                        <span class="badge rounded-pill" style="background:#FF7A00;color:#fff;">Featured</span>
+                                    <?php endif; ?>
+                                    <?php if (!empty($p['is_new_arrival'])): ?>
+                                        <span class="badge rounded-pill" style="background:#047857;color:#fff;">New Arrival</span>
+                                    <?php endif; ?>
+                                </div>
                                 <span class="badge rounded-pill position-absolute bottom-0 end-0 m-2 <?= (int)$p['stock'] <= 5 ? 'text-bg-warning' : 'bg-white text-dark shadow-sm' ?>">
                                     <?= (int)$p['stock'] ?> in stock
                                 </span>
@@ -1312,6 +1338,18 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                     <input type="url" name="video_url" class="form-control form-control-sm" placeholder="Or paste a YouTube / MP4 video URL">
                 </div>
 
+                <div class="mb-3 p-3 rounded-3 border" style="background:#FAFBFD;">
+                    <label class="studio-label mb-2"><i class="bi bi-layout-wtf"></i>Storefront Showcase Placement</label>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" role="switch" name="is_featured" id="drawerIsFeatured" value="1">
+                        <label class="form-check-label small fw-semibold" for="drawerIsFeatured">Add to Featured Items section</label>
+                    </div>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" role="switch" name="is_new_arrival" id="drawerIsNewArrival" value="1">
+                        <label class="form-check-label small fw-semibold" for="drawerIsNewArrival">Add to New Arrivals tab</label>
+                    </div>
+                </div>
+
                 <div class="mb-4">
                     <label class="studio-label"><i class="bi bi-card-text"></i>Description</label>
                     <textarea name="description" id="drawerDescription" rows="3" class="form-control" placeholder="Tell buyers about materials, size, or what's included..."></textarea>
@@ -1543,6 +1581,8 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
             document.getElementById('drawerSubmitBtn').innerHTML = '<i class="bi bi-plus-lg me-1"></i>Publish Product';
             document.getElementById('productDrawerForm').reset();
             document.getElementById('drawerProductId').value = '0';
+            document.getElementById('drawerIsFeatured').checked = false;
+            document.getElementById('drawerIsNewArrival').checked = true;
             setDrawerPhoto('');
             updatePricePreview();
             drawer?.show();
@@ -1563,6 +1603,8 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                 realPriceInput.value = hasOffer ? p.original_price : p.price;
                 offerPriceInput.value = hasOffer ? p.price : '';
                 document.getElementById('drawerStock').value = p.stock;
+                document.getElementById('drawerIsFeatured').checked = Boolean(p.is_featured);
+                document.getElementById('drawerIsNewArrival').checked = Boolean(p.is_new_arrival);
                 document.getElementById('drawerBadge').value = p.badge ?? '';
                 document.getElementById('drawerBadgeType').value = p.badge_type || 'accent';
                 document.getElementById('drawerImageUrl').value = /^https?:\/\//i.test(p.image_path) ? p.image_path : '';

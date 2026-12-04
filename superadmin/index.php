@@ -11,6 +11,29 @@ $pdo      = getDB();
 $plans    = getPlanCatalog($pdo);
 $features = getFeatureDefinitions();
 
+// Super Admin: Exit or Enter Seller Store Studio (Impersonate to edit anything the seller can do)
+if (isset($_GET['exit_impersonate'])) {
+    unset($_SESSION['superadmin_impersonating'], $_SESSION['vendor_id'], $_SESSION['vendor_name']);
+    header('Location: index.php?section=sellers');
+    exit;
+}
+if (!empty($_GET['impersonate_vendor'])) {
+    $impId = (int)$_GET['impersonate_vendor'];
+    $vStmt = $pdo->prepare('SELECT id, name FROM vendors WHERE id = ? LIMIT 1');
+    $vStmt->execute([$impId]);
+    $vRow = $vStmt->fetch();
+    if ($vRow) {
+        $_SESSION['vendor_id']                = (int)$vRow['id'];
+        $_SESSION['vendor_name']              = $vRow['name'];
+        $_SESSION['superadmin_impersonating'] = true;
+        $targetTab = in_array($_GET['tab'] ?? '', ['store', 'products', 'orders', 'analytics', 'support'], true)
+            ? $_GET['tab']
+            : 'store';
+        header('Location: ../admin/index.php?tab=' . urlencode($targetTab));
+        exit;
+    }
+}
+
 $validSections = ['overview', 'sellers', 'onboard', 'pricing', 'messages', 'activity'];
 $section = $_GET['section'] ?? 'overview';
 if (!in_array($section, $validSections, true)) {
@@ -297,6 +320,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setSAFlash('success', 'Reply sent to seller.');
         }
         redirectSA('messages', ['vendor_id' => $vendorId]);
+    }
+
+    // 8. Edit or Delete Seller Activity Log Entry
+    if ($action === 'edit_activity_log') {
+        $logId      = (int)($_POST['log_id'] ?? 0);
+        $actionType = trim($_POST['action_type'] ?? 'store_update');
+        $summary    = trim($_POST['summary'] ?? '');
+        $details    = trim($_POST['details'] ?? '');
+        if ($logId > 0 && $summary !== '') {
+            $upd = $pdo->prepare('UPDATE seller_activity_logs SET action_type = ?, summary = ?, details = ? WHERE id = ?');
+            $upd->execute([$actionType, $summary, $details, $logId]);
+            setSAFlash('success', 'Activity log entry updated.');
+        }
+        redirectSA('activity');
+    }
+
+    if ($action === 'delete_activity_log') {
+        $logId = (int)($_POST['log_id'] ?? 0);
+        if ($logId > 0) {
+            $pdo->prepare('DELETE FROM seller_activity_logs WHERE id = ?')->execute([$logId]);
+            setSAFlash('success', 'Activity log entry deleted.');
+        }
+        redirectSA('activity');
     }
 }
 
@@ -924,6 +970,9 @@ $token = csrf_token();
                                             </td>
                                             <td class="text-end">
                                                 <div class="d-inline-flex gap-1">
+                                                    <a href="index.php?impersonate_vendor=<?= (int)$s['id'] ?>&tab=products" class="sa-btn-cobalt py-1 px-2.5" style="font-size:0.78rem;" title="Open Seller Store Studio (Edit profile, products, orders)">
+                                                        <i class="bi bi-pencil-square"></i> Edit Store
+                                                    </a>
                                                     <a href="index.php?section=messages&vendor_id=<?= (int)$s['id'] ?>" class="sa-btn-ghost px-2.5" title="Message Seller">
                                                         <i class="bi bi-chat-dots"></i>
                                                     </a>
@@ -935,7 +984,7 @@ $token = csrf_token();
                                                             data-bs-toggle="offcanvas"
                                                             data-bs-target="#managePlanDrawer"
                                                             data-seller='<?= h(json_encode($payload, JSON_UNESCAPED_SLASHES)) ?>'>
-                                                        <i class="bi bi-sliders"></i> Manage
+                                                        <i class="bi bi-sliders"></i> Plan
                                                     </button>
                                                 </div>
                                             </td>
@@ -1440,15 +1489,28 @@ $token = csrf_token();
                                         <th>Seller Account</th>
                                         <th>Action</th>
                                         <th>Activity Details</th>
-                                        <th class="text-end">Timestamp</th>
+                                        <th>Timestamp</th>
+                                        <th class="text-end">Super Admin Control</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <?php if (empty($activityLogs)): ?>
-                                        <tr><td colspan="4" class="text-center text-muted small py-5">No matching activity records found.</td></tr>
+                                        <tr><td colspan="5" class="text-center text-muted small py-5">No matching activity records found.</td></tr>
                                     <?php else: ?>
                                         <?php foreach ($activityLogs as $log):
                                             $badge = $actionBadgeMap[$log['action_type']] ?? ['label' => $log['action_type'], 'bg' => '#F1F5F9', 'color' => '#475569', 'icon' => 'bi-activity'];
+                                            $jumpTab = match ($log['action_type']) {
+                                                'product_create', 'product_update', 'product_delete' => 'products',
+                                                'order_update' => 'orders',
+                                                'support_message' => 'support',
+                                                default => 'store',
+                                            };
+                                            $logPayload = [
+                                                'id'          => (int)$log['id'],
+                                                'action_type' => $log['action_type'],
+                                                'summary'     => $log['summary'],
+                                                'details'     => $log['details'] ?? '',
+                                            ];
                                         ?>
                                             <tr>
                                                 <td>
@@ -1473,8 +1535,33 @@ $token = csrf_token();
                                                         <div class="text-muted" style="font-size: 0.78rem;"><?= h($log['details']) ?></div>
                                                     <?php endif; ?>
                                                 </td>
-                                                <td class="text-end text-muted small" style="white-space: nowrap;">
+                                                <td class="text-muted small" style="white-space: nowrap;">
                                                     <?= !empty($log['created_at']) ? date('d M Y, h:i A', strtotime($log['created_at'])) : '' ?>
+                                                </td>
+                                                <td class="text-end" style="white-space: nowrap;">
+                                                    <div class="d-inline-flex gap-1">
+                                                        <a href="index.php?impersonate_vendor=<?= (int)$log['vendor_id'] ?>&tab=<?= h($jumpTab) ?>"
+                                                           class="sa-btn-ghost py-1 px-2.5" style="font-size:0.75rem;" title="Open seller studio to edit this item">
+                                                            <i class="bi bi-box-arrow-up-right"></i> Edit in Store
+                                                        </a>
+                                                        <button type="button"
+                                                                class="sa-btn-ghost py-1 px-2 edit-activity-btn"
+                                                                style="font-size:0.75rem;"
+                                                                data-bs-toggle="modal"
+                                                                data-bs-target="#editActivityModal"
+                                                                data-log='<?= h(json_encode($logPayload, JSON_UNESCAPED_SLASHES)) ?>'
+                                                                title="Edit Log Entry">
+                                                            <i class="bi bi-pencil"></i>
+                                                        </button>
+                                                        <form method="POST" action="index.php?section=activity" class="d-inline" onsubmit="return confirm('Delete this activity log entry?');">
+                                                            <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                                                            <input type="hidden" name="action" value="delete_activity_log">
+                                                            <input type="hidden" name="log_id" value="<?= (int)$log['id'] ?>">
+                                                            <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle" style="width:28px;height:28px;padding:0;" title="Delete Log">
+                                                                <i class="bi bi-trash" style="font-size:0.75rem;"></i>
+                                                            </button>
+                                                        </form>
+                                                    </div>
                                                 </td>
                                             </tr>
                                         <?php endforeach; ?>
@@ -1723,6 +1810,56 @@ $token = csrf_token();
     if (chatScroll) {
         chatScroll.scrollTop = chatScroll.scrollHeight;
     }
+
+    // Edit Activity Log Modal
+    document.querySelectorAll('.edit-activity-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const log = JSON.parse(btn.dataset.log);
+            document.getElementById('editActLogId').value   = log.id;
+            document.getElementById('editActType').value    = log.action_type;
+            document.getElementById('editActSummary').value = log.summary;
+            document.getElementById('editActDetails').value = log.details || '';
+        });
+    });
 </script>
+
+<!-- Modal: Edit Seller Activity Log Entry -->
+<div class="modal fade" id="editActivityModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 20px;">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold">Edit Activity Log Entry</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form method="POST" action="index.php?section=activity">
+                    <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                    <input type="hidden" name="action" value="edit_activity_log">
+                    <input type="hidden" name="log_id" id="editActLogId" value="">
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Action Type</label>
+                        <select name="action_type" id="editActType" class="form-select rounded-3">
+                            <?php foreach ($actionBadgeMap as $ak => $am): ?>
+                                <option value="<?= h($ak) ?>"><?= h($am['label']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Summary *</label>
+                        <input type="text" name="summary" id="editActSummary" class="form-control rounded-3" required>
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label small fw-semibold">Details / Admin Notes</label>
+                        <textarea name="details" id="editActDetails" rows="3" class="form-control rounded-3"></textarea>
+                    </div>
+                    <button type="submit" class="sa-btn-cobalt w-100 justify-content-center py-2">
+                        <i class="bi bi-check2-circle"></i> Save Activity Changes
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
 </body>
 </html>

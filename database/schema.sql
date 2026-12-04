@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS `products` (
     `image_path` VARCHAR(255) NOT NULL DEFAULT '',
     `description` TEXT NULL,
     `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+    `is_featured` TINYINT(1) NOT NULL DEFAULT 0,
+    `is_new_arrival` TINYINT(1) NOT NULL DEFAULT 0,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `fk_products_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE

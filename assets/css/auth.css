@@ -42,15 +42,9 @@ body {
     display: flex;
     flex-direction: column;
     background:
-        repeating-linear-gradient(
-            90deg,
-            rgba(255, 255, 255, 0.5) 0px,
-            rgba(255, 255, 255, 0) 14px,
-            rgba(0, 59, 149, 0.05) 28px
-        ),
-        radial-gradient(circle at 20% 45%, rgba(0, 59, 149, 0.16) 0%, transparent 50%),
-        radial-gradient(circle at 82% 35%, rgba(255, 122, 0, 0.18) 0%, transparent 48%),
-        #F3F7FE;
+        radial-gradient(circle at 18% 40%, rgba(0, 59, 149, 0.10) 0%, transparent 52%),
+        radial-gradient(circle at 85% 30%, rgba(255, 122, 0, 0.12) 0%, transparent 48%),
+        linear-gradient(180deg, #F7FAFF 0%, #EAF1FD 100%);
     border-bottom: 1px solid var(--smartb-border);
 }
 

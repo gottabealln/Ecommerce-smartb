@@ -142,7 +142,7 @@ $token = csrf_token();
     <!-- FULL-HERO INTERACTIVE FRACTAL GLASS SECTION (MINIMISES ON SCROLL) -->
     <div class="hero-scroll-stage">
     <section class="fractal-hero-page" id="heroSection">
-        <canvas id="fractalGlassCanvas" class="fractal-hero-canvas" aria-hidden="true"></canvas>
+        <canvas id="isoCubesCanvas" class="fractal-hero-canvas" aria-hidden="true"></canvas>
 
         <!-- Floating White Pill Navbar -->
         <div class="container pt-3 pt-md-4 fractal-hero-layer">
@@ -565,7 +565,7 @@ $token = csrf_token();
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="assets/js/fractal-glass.js"></script>
+    <script src="assets/js/iso-cubes.js?v=1"></script>
     <script src="assets/js/pwa-install.js"></script>
     <script>
         const tabLogin   = document.getElementById('tabLogin');

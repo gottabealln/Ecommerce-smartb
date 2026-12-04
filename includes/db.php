@@ -118,6 +118,8 @@ function initSQLiteIfNeeded(PDO $pdo): void {
             image_path TEXT NOT NULL DEFAULT '',
             description TEXT,
             is_active INTEGER NOT NULL DEFAULT 1,
+            is_featured INTEGER NOT NULL DEFAULT 0,
+            is_new_arrival INTEGER NOT NULL DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
@@ -287,8 +289,8 @@ function initSQLiteIfNeeded(PDO $pdo): void {
     ');
 
     $pIns = $pdo->prepare('
-        INSERT INTO products (vendor_id, name, category, price, original_price, stock, rating, reviews, badge, badge_type, image_path, description, is_active)
-        VALUES (?, ?, ?, ?, ?, ?, 4.9, 32, ?, ?, ?, ?, 1)
+        INSERT INTO products (vendor_id, name, category, price, original_price, stock, rating, reviews, badge, badge_type, image_path, description, is_active, is_featured, is_new_arrival)
+        VALUES (?, ?, ?, ?, ?, ?, 4.9, 32, ?, ?, ?, ?, 1, 1, 1)
     ');
 
     $vrIns = $pdo->prepare('INSERT INTO vendor_reviews (vendor_id, reviewer_name, rating, comment) VALUES (?, ?, ?, ?)');

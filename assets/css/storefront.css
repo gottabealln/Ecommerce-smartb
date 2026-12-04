@@ -109,6 +109,42 @@ h1, h2, h3, h4, h5 {
     object-fit: cover;
 }
 
+.hero-quick-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.28rem 0.62rem;
+    border-radius: 999px;
+    border: 1px solid rgba(var(--gv-primary-rgb), 0.18);
+    background: var(--gv-bg);
+    color: var(--gv-blue);
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-decoration: none;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    white-space: nowrap;
+}
+
+.hero-quick-btn:hover {
+    background: var(--gv-blue);
+    border-color: var(--gv-blue);
+    color: #FFFFFF;
+}
+
+.hero-quick-btn.is-wa {
+    background: #ECFDF5;
+    border-color: #A7F3D0;
+    color: #047857;
+}
+
+.hero-quick-btn.is-wa:hover {
+    background: #059669;
+    border-color: #059669;
+    color: #FFFFFF;
+}
+
 .seller-banner-frame {
     width: 100%;
     height: 190px;
@@ -327,6 +363,42 @@ h1, h2, h3, h4, h5 {
     width: 100%;
     height: 100%;
     object-fit: cover;
+}
+
+.hero-quick-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.28rem 0.62rem;
+    border-radius: 999px;
+    border: 1px solid rgba(var(--gv-primary-rgb), 0.18);
+    background: var(--gv-bg);
+    color: var(--gv-blue);
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-decoration: none;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    white-space: nowrap;
+}
+
+.hero-quick-btn:hover {
+    background: var(--gv-blue);
+    border-color: var(--gv-blue);
+    color: #FFFFFF;
+}
+
+.hero-quick-btn.is-wa {
+    background: #ECFDF5;
+    border-color: #A7F3D0;
+    color: #047857;
+}
+
+.hero-quick-btn.is-wa:hover {
+    background: #059669;
+    border-color: #059669;
+    color: #FFFFFF;
 }
 
 .business-info-tile {
@@ -1150,5 +1222,80 @@ h1, h2, h3, h4, h5 {
     .pdp-info-card,
     .review-panel {
         padding: 1.2rem;
+    }
+}
+
+/* Store Highlights: Responsive 50/50 Segmented Pill Switcher */
+.showcase-tabs-pill {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem;
+    width: 100%;
+    background: var(--gv-surface);
+    border: 1px solid rgba(var(--gv-primary-rgb), 0.14);
+    border-radius: 999px;
+    padding: 0.25rem;
+    box-shadow: 0 4px 14px rgba(7, 25, 58, 0.05);
+}
+
+.showcase-tabs-pill .nav-item {
+    min-width: 0;
+}
+
+.showcase-tabs-pill .nav-link {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--gv-muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+    transition: all 0.18s ease;
+}
+
+.showcase-tabs-pill .nav-link:hover {
+    color: var(--gv-blue);
+}
+
+.showcase-tabs-pill .nav-link.active {
+    background: var(--gv-blue);
+    color: #FFFFFF;
+    box-shadow: 0 4px 12px rgba(var(--gv-primary-rgb), 0.26);
+}
+
+.showcase-tabs-pill .showcase-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    background: rgba(var(--gv-primary-rgb), 0.09);
+    color: var(--gv-blue);
+}
+
+.showcase-tabs-pill .nav-link.active .showcase-count {
+    background: rgba(255, 255, 255, 0.24);
+    color: #FFFFFF;
+}
+
+@media (min-width: 576px) {
+    .showcase-tabs-pill {
+        width: auto;
+        display: inline-grid;
+        grid-template-columns: auto auto;
+    }
+    .showcase-tabs-pill .nav-link {
+        padding: 0.45rem 1rem;
+        font-size: 0.84rem;
     }
 }
