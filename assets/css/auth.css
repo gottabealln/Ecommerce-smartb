@@ -141,15 +141,14 @@ body {
 .hero-copy-panel::before {
     content: "";
     position: absolute;
-    inset: -3.2rem -2.5rem -3.2rem -3rem;
+    inset: -2.8rem -2.2rem -2.8rem -2.5rem;
     z-index: -1;
     pointer-events: none;
     background: radial-gradient(
-        ellipse 72% 68% at 42% 48%,
-        rgba(248, 250, 255, 0.94) 0%,
-        rgba(248, 250, 255, 0.80) 44%,
-        rgba(248, 250, 255, 0.35) 70%,
-        rgba(248, 250, 255, 0) 100%
+        ellipse 70% 66% at 42% 48%,
+        rgba(7, 25, 58, 0.34) 0%,
+        rgba(7, 25, 58, 0.16) 52%,
+        rgba(7, 25, 58, 0) 100%
     );
 }
 
@@ -162,11 +161,11 @@ body {
     letter-spacing: 0.11em;
     text-transform: uppercase;
     color: var(--smartb-navy);
-    background: rgba(255, 255, 255, 0.92);
-    border: 1px solid rgba(0, 59, 149, 0.12);
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.98);
     padding: 0.36rem 0.9rem;
     border-radius: 999px;
-    box-shadow: 0 6px 18px rgba(0, 59, 149, 0.08);
+    box-shadow: 0 6px 18px rgba(7, 25, 58, 0.16);
 }
 
 .hero-display-title {
@@ -174,22 +173,25 @@ body {
     font-weight: 800;
     letter-spacing: -0.04em;
     line-height: 1.05;
-    color: #061433;
+    color: #FFFFFF;
+    text-shadow: 0 4px 22px rgba(7, 25, 58, 0.42), 0 1px 4px rgba(7, 25, 58, 0.3);
 }
 
 .hero-title-accent {
-    background: linear-gradient(135deg, #FF7A00 0%, #E04F00 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    background: none;
+    -webkit-background-clip: initial;
+    background-clip: initial;
+    color: #FF8C1A;
+    text-shadow: 0 4px 22px rgba(7, 25, 58, 0.42), 0 1px 4px rgba(7, 25, 58, 0.3);
 }
 
 .hero-subtitle {
-    color: #24365C;
+    color: rgba(255, 255, 255, 0.96);
     font-size: 1.02rem;
     font-weight: 500;
     line-height: 1.62;
     max-width: 470px;
+    text-shadow: 0 2px 14px rgba(7, 25, 58, 0.48), 0 1px 3px rgba(7, 25, 58, 0.35);
     background: transparent;
     border: none;
     border-radius: 0;
