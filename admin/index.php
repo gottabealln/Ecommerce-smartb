@@ -511,7 +511,7 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <link href="assets/admin.css?v=20261204b" rel="stylesheet">
+    <link href="assets/admin.css?v=20261204c" rel="stylesheet">
 </head>
 <body>
 
@@ -534,18 +534,18 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
         <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
             <!-- Brand & Store Pill -->
             <div class="d-flex align-items-center gap-2 studio-brand-block">
-                <span class="d-inline-flex align-items-center justify-content-center rounded-circle text-white"
+                <span class="d-inline-flex align-items-center justify-content-center rounded-circle text-white flex-shrink-0"
                       style="width:38px;height:38px;background:linear-gradient(135deg,#003B95,#FF7A00);box-shadow:0 6px 16px rgba(0,59,149,0.22);">
                     <i class="bi bi-shop"></i>
                 </span>
-                <div class="lh-sm">
-                    <div class="d-flex align-items-center gap-2">
+                <div class="min-w-0 flex-grow-1">
+                    <div class="d-flex flex-wrap align-items-center gap-1 gap-sm-2 lh-sm">
                         <span class="fw-bold">Store Studio</span>
                         <span class="badge rounded-pill" style="background:<?= h($vendorPlan['badge_bg']) ?>;color:<?= h($vendorPlan['badge_color']) ?>;font-size:0.68rem;">
                             <?= h($vendorPlan['label']) ?>
                         </span>
                     </div>
-                    <div class="small text-muted" style="font-size:0.75rem;"><?= h($vendor['subdomain'] ?? '') ?>.smartb.com</div>
+                    <div class="small text-muted studio-subdomain-text"><?= h($vendor['subdomain'] ?? '') ?>.smartb.com</div>
                 </div>
             </div>
 
@@ -630,8 +630,14 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                     <!-- Clickable Cover Photo Banner -->
                     <div class="visual-cover-editor" id="coverDropzone" title="Click to change business cover photo">
                         <img id="bannerPreview"
-                             src="<?= h($currCover ?: 'https://placehold.co/1200x400/5B63FF/FFFFFF?text=Click+to+Upload+Business+Cover+Photo') ?>"
+                             src="<?= h($currCover ?: '') ?>"
+                             class="<?= $currCover ? '' : 'd-none' ?>"
                              alt="Business cover photo">
+                        <div id="bannerEmptyPrompt" class="cover-empty-prompt <?= $currCover ? 'd-none' : '' ?>">
+                            <i class="bi bi-image fs-2 mb-1 opacity-75"></i>
+                            <div class="fw-semibold">Click to Upload Business Cover Photo</div>
+                            <div class="small opacity-75">Recommended 1200 × 400px (JPG, PNG, WebP)</div>
+                        </div>
                         <div class="cover-edit-overlay">
                             <button type="button" class="btn btn-light btn-sm rounded-pill fw-semibold shadow-sm" id="changeBannerBtn">
                                 <i class="bi bi-camera-fill me-1 text-primary"></i>Change Cover Photo
@@ -1387,10 +1393,13 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
         document.getElementById('coverDropzone')?.addEventListener('click', () => bannerInput?.click());
         document.getElementById('logoDropzone')?.addEventListener('click', () => logoInput?.click());
 
+        const bannerEmptyPrompt = document.getElementById('bannerEmptyPrompt');
         document.getElementById('removeBannerBtn')?.addEventListener('click', (e) => {
             e.stopPropagation();
             document.getElementById('removeBannerFlag').value = '1';
-            bannerPreview.src = 'https://placehold.co/1200x400/5B63FF/FFFFFF?text=Cover+Photo+Will+Be+Removed';
+            bannerPreview.src = '';
+            bannerPreview.classList.add('d-none');
+            bannerEmptyPrompt?.classList.remove('d-none');
             showSaveDock();
         });
 
@@ -1500,6 +1509,8 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
 
         previewFile(bannerInput, bannerPreview, () => {
             document.getElementById('removeBannerFlag').value = '';
+            bannerPreview.classList.remove('d-none');
+            bannerEmptyPrompt?.classList.add('d-none');
             showSaveDock();
         });
         previewFile(logoInput, logoPreview, () => {

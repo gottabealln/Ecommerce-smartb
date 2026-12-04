@@ -264,10 +264,10 @@ $productsJson = array_map(static function (array $p): array {
 
                 <!-- Seamless Lower White Body with Overlapping Logo -->
                 <?php
-                    $storeEmail   = trim((string)($vendor['contact_email'] ?: ($vendor['owner_email'] ?? '')));
-                    $storeWaRaw   = trim((string)($vendor['whatsapp'] ?: ($vendor['phone'] ?? '')));
+                    $storeEmail   = trim((string)(($vendor['contact_email'] ?? '') ?: ($vendor['owner_email'] ?? '')));
+                    $storeWaRaw   = trim((string)(($vendor['whatsapp'] ?? '') ?: ($vendor['phone'] ?? '')));
                     $storeWaClean = preg_replace('/[^0-9]/', '', $storeWaRaw);
-                    $storeAddr    = trim((string)($vendor['address'] ?: ($vendor['location'] ?? '')));
+                    $storeAddr    = trim((string)(($vendor['address'] ?? '') ?: ($vendor['location'] ?? '')));
                 ?>
                 <div class="business-profile-body">
                     <div class="d-flex flex-column flex-sm-row align-items-start gap-3 gap-md-4">
@@ -865,13 +865,13 @@ $productsJson = array_map(static function (array $p): array {
     <!-- Mobile Floating Pill Dock -->
     <div class="gv-mobile-dock d-lg-none">
         <div class="gv-dock-pill">
-            <a href="#" class="gv-dock-link active">
+            <a href="index.php?store=<?= urlencode($vendor['subdomain']) ?>" class="gv-dock-link active">
                 <i class="bi bi-house-door-fill"></i><span>Home</span>
             </a>
-            <a href="#categories" class="gv-dock-link">
+            <a href="categories.php?store=<?= urlencode($vendor['subdomain']) ?>" class="gv-dock-link">
                 <i class="bi bi-grid"></i><span>Categories</span>
             </a>
-            <a href="#products" class="gv-dock-link">
+            <a href="products.php?store=<?= urlencode($vendor['subdomain']) ?>" class="gv-dock-link">
                 <i class="bi bi-box-seam"></i><span>Products</span>
             </a>
         </div>

@@ -61,55 +61,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($dup->fetch()) {
                     $error = 'That subdomain or email is already registered. Try another one or log in.';
                 } else {
-                    $hash = password_hash($password, PASSWORD_DEFAULT);
-                    $planDefaults = $planCatalog[$selectedPlan]['defaults'];
-                    $planPrice    = getPlanPrice($selectedPlan, $selectedCycle);
-                    $stmt = $pdo->prepare('
-                        INSERT INTO vendors (
-                            subdomain, name, business_type, tagline, bio,
-                            logo_initials, verified, plan_tier, billing_cycle, plan_price, status,
-                            can_analytics, can_video, can_custom_domain, can_unlimited_products, can_multi_staff, can_zero_fees,
-                            rating, reviews_count, orders_fulfilled,
-                            location, contact_email, owner_email, password_hash
-                        ) VALUES (
-                            :subdomain, :name, :business_type, :tagline, :bio,
-                            :logo_initials, 1, :plan_tier, :billing_cycle, :plan_price, "active",
-                            :can_analytics, :can_video, :can_custom_domain, :can_unlimited_products, :can_multi_staff, :can_zero_fees,
-                            5.0, 0, "0",
-                            "", :contact_email, :owner_email, :password_hash
-                        )
-                    ');
-                    $stmt->execute([
-                        ':subdomain'              => $subdomain,
-                        ':name'                   => $businessName,
-                        ':business_type'          => 'Online Store',
-                        ':tagline'                => 'Welcome to ' . $businessName,
-                        ':bio'                    => 'Discover curated products directly from ' . $businessName . '.',
-                        ':logo_initials'          => makeInitials($businessName),
-                        ':plan_tier'              => $selectedPlan,
-                        ':billing_cycle'          => $selectedCycle,
-                        ':plan_price'             => $planPrice,
-                        ':can_analytics'          => $planDefaults['can_analytics'],
-                        ':can_video'              => $planDefaults['can_video'],
-                        ':can_custom_domain'      => $planDefaults['can_custom_domain'],
-                        ':can_unlimited_products' => $planDefaults['can_unlimited_products'],
-                        ':can_multi_staff'        => $planDefaults['can_multi_staff'],
-                        ':can_zero_fees'          => $planDefaults['can_zero_fees'],
-                        ':contact_email'          => $email,
-                        ':owner_email'            => $email,
-                        ':password_hash'          => $hash,
-                    ]);
-
-                    $newVendorId = (int)$pdo->lastInsertId();
-                    logSellerActivity($pdo, $newVendorId, 'signup', 'Created new store "' . $businessName . '" (' . $subdomain . '.smartb.in)', 'Plan: ' . $planCatalog[$selectedPlan]['label'] . ' · ' . formatINR($planPrice) . '/mo');
-                    session_regenerate_id(true);
-                    $_SESSION['vendor_id']   = $newVendorId;
-                    $_SESSION['vendor_name'] = $businessName;
-                    $_SESSION['admin_flash'] = [
-                        'type' => 'success',
-                        'msg'  => 'Welcome to Smartb! Customize your business profile, upload photos, and add your first product.',
+                    $_SESSION['pending_seller'] = [
+                        'business_name' => $businessName,
+                        'subdomain'     => $subdomain,
+                        'email'         => $email,
+                        'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+                        'plan_tier'     => $selectedPlan,
+                        'billing_cycle' => $selectedCycle,
                     ];
-                    header('Location: admin/index.php?tab=store');
+                    header('Location: seller-onboarding.php');
                     exit;
                 }
             }
@@ -135,7 +95,7 @@ $token = csrf_token();
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <link href="assets/css/auth.css" rel="stylesheet">
+    <link href="assets/css/auth.css?v=20261204d" rel="stylesheet">
 </head>
 <body>
 
@@ -179,16 +139,16 @@ $token = csrf_token();
                         <span>A SMART WAY TO SELL</span>
                     </div>
                     <h1 class="hero-display-title mb-3">
-                        Smart Stores<br>Designed to<br>Sell.
+                        Smart Stores<br>Designed to<br><span class="hero-title-accent">Sell.</span>
                     </h1>
                     <p class="hero-subtitle mb-4">
                         Get your own branded subdomain storefront, showcase your business photos &amp; products, and manage everything from one effortless Seller Studio.
                     </p>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="hero-cta-row">
                         <a href="demo-builder.php" class="btn btn-smartb-navy px-4 py-2">
-                            <i class="bi bi-shop-window me-1"></i>Preview Your Store for Free
+                            <i class="bi bi-shop-window me-1"></i>Preview Store Free
                         </a>
-                        <a href="pricing.php" class="btn btn-outline-primary rounded-pill px-4 py-2 fw-semibold" style="background:rgba(255,255,255,0.84);border-color:#003B95;color:#003B95;">
+                        <a href="pricing.php" class="btn-hero-secondary">
                             View Pricing
                         </a>
                     </div>
