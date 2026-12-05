@@ -146,7 +146,10 @@ $token = csrf_token();
                     </p>
                     <div class="hero-cta-row">
                         <a href="demo-builder.php" class="btn btn-smartb-navy px-4 py-2">
-                            <i class="bi bi-shop-window me-1"></i>Preview Store Free
+                            <i class="bi bi-shop-window me-1"></i>Create your Custom Store for Free!!
+                        </a>
+                        <a href="admin/index.php?preview=demo" class="btn-hero-secondary">
+                            <i class="bi bi-speedometer2 me-1"></i>Preview your Dashboard now!!
                         </a>
                         <a href="pricing.php" class="btn-hero-secondary">
                             View Pricing

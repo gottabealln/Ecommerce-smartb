@@ -218,7 +218,10 @@ $productsJson = array_map(static function (array $p): array {
                     <span class="badge rounded-pill me-2" style="background:var(--gv-accent);color:#fff;">Demo Preview</span>
                     <span>Viewing <strong><?= h($subdomainDisplay) ?></strong></span>
                 </div>
-                <div class="d-flex align-items-center gap-2">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <a href="admin/index.php?preview=demo" class="btn btn-sm btn-light rounded-pill px-3 fw-semibold" style="color:#003B95;">
+                        <i class="bi bi-speedometer2 me-1"></i>Admin Dashboard
+                    </a>
                     <a href="demo-builder.php" class="btn btn-sm btn-outline-light rounded-pill px-3">
                         <i class="bi bi-pencil me-1"></i>Edit Demo
                     </a>

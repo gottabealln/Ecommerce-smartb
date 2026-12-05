@@ -133,3 +133,140 @@ function logSellerActivity(PDO $pdo, int $vendorId, string $actionType, string $
         // Do not break seller flow if logging table is unavailable
     }
 }
+
+/**
+ * Ensures platform_payments table exists on both MySQL and SQLite, and backfills
+ * existing vendor subscriptions once if the table is empty.
+ */
+function ensurePlatformPaymentsTable(PDO $pdo): void {
+    $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    try {
+        if ($driver === 'sqlite') {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS platform_payments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    payment_ref TEXT NOT NULL,
+                    vendor_id INTEGER,
+                    seller_name TEXT NOT NULL DEFAULT '',
+                    owner_email TEXT NOT NULL DEFAULT '',
+                    store_name TEXT NOT NULL DEFAULT '',
+                    subdomain TEXT NOT NULL DEFAULT '',
+                    plan_tier TEXT NOT NULL DEFAULT 'starter',
+                    billing_cycle TEXT NOT NULL DEFAULT 'monthly',
+                    payment_method TEXT NOT NULL DEFAULT 'upi',
+                    subtotal REAL NOT NULL DEFAULT 0,
+                    discount_amount REAL NOT NULL DEFAULT 0,
+                    coupon_code TEXT NOT NULL DEFAULT '',
+                    gst_amount REAL NOT NULL DEFAULT 0,
+                    total_paid REAL NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'paid',
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+            ");
+        } else {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS platform_payments (
+                    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    payment_ref VARCHAR(40) NOT NULL,
+                    vendor_id INT UNSIGNED NULL,
+                    seller_name VARCHAR(150) NOT NULL DEFAULT '',
+                    owner_email VARCHAR(190) NOT NULL DEFAULT '',
+                    store_name VARCHAR(150) NOT NULL DEFAULT '',
+                    subdomain VARCHAR(100) NOT NULL DEFAULT '',
+                    plan_tier VARCHAR(40) NOT NULL DEFAULT 'starter',
+                    billing_cycle VARCHAR(20) NOT NULL DEFAULT 'monthly',
+                    payment_method VARCHAR(40) NOT NULL DEFAULT 'upi',
+                    subtotal DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                    discount_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                    coupon_code VARCHAR(50) NOT NULL DEFAULT '',
+                    gst_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                    total_paid DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                    status VARCHAR(30) NOT NULL DEFAULT 'paid',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_pp_vendor (vendor_id),
+                    INDEX idx_pp_created (created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            ");
+        }
+
+        // Backfill existing vendors once so Super Admin immediately sees historical payments
+        $cnt = (int)$pdo->query('SELECT COUNT(*) FROM platform_payments')->fetchColumn();
+        if ($cnt === 0) {
+            $vendors = $pdo->query('SELECT * FROM vendors ORDER BY id ASC')->fetchAll();
+            if (!empty($vendors)) {
+                $ins = $pdo->prepare('
+                    INSERT INTO platform_payments (
+                        payment_ref, vendor_id, seller_name, owner_email, store_name, subdomain,
+                        plan_tier, billing_cycle, payment_method, subtotal, discount_amount,
+                        coupon_code, gst_amount, total_paid, status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ');
+                $methods = ['upi', 'card', 'netbanking'];
+                foreach ($vendors as $idx => $v) {
+                    $cycle    = ($v['billing_cycle'] ?? 'monthly') === 'yearly' ? 'yearly' : 'monthly';
+                    $monthly  = (float)($v['plan_price'] ?? 499);
+                    $subtotal = $cycle === 'yearly' ? round($monthly * 12, 2) : round($monthly, 2);
+                    $gst      = round($subtotal * 0.18, 2);
+                    $total    = round($subtotal + $gst, 2);
+                    $ref      = 'PAY-' . strtoupper(substr(md5('vendor-' . $v['id'] . '-' . $v['subdomain']), 0, 8));
+                    $method   = $methods[$idx % count($methods)];
+                    $sellerNm = trim((string)($v['owner_name'] ?? '')) ?: trim((string)($v['name'] ?? 'Store Owner'));
+                    $created  = !empty($v['created_at']) ? $v['created_at'] : date('Y-m-d H:i:s');
+
+                    $ins->execute([
+                        $ref,
+                        (int)$v['id'],
+                        $sellerNm,
+                        (string)($v['owner_email'] ?? $v['contact_email'] ?? ''),
+                        (string)$v['name'],
+                        (string)$v['subdomain'],
+                        (string)($v['plan_tier'] ?? 'starter'),
+                        $cycle,
+                        $method,
+                        $subtotal,
+                        0.00,
+                        '',
+                        $gst,
+                        $total,
+                        ($v['status'] ?? 'active') === 'trial' ? 'pending' : 'paid',
+                        $created,
+                    ]);
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        // Non-fatal
+    }
+}
+
+function recordPlatformPayment(PDO $pdo, array $data): void {
+    ensurePlatformPaymentsTable($pdo);
+    try {
+        $stmt = $pdo->prepare('
+            INSERT INTO platform_payments (
+                payment_ref, vendor_id, seller_name, owner_email, store_name, subdomain,
+                plan_tier, billing_cycle, payment_method, subtotal, discount_amount,
+                coupon_code, gst_amount, total_paid, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ');
+        $stmt->execute([
+            (string)($data['payment_ref'] ?? ('PAY-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8)))),
+            !empty($data['vendor_id']) ? (int)$data['vendor_id'] : null,
+            (string)($data['seller_name'] ?? ''),
+            (string)($data['owner_email'] ?? ''),
+            (string)($data['store_name'] ?? ''),
+            (string)($data['subdomain'] ?? ''),
+            (string)($data['plan_tier'] ?? 'starter'),
+            (string)($data['billing_cycle'] ?? 'monthly'),
+            (string)($data['payment_method'] ?? 'upi'),
+            (float)($data['subtotal'] ?? 0),
+            (float)($data['discount_amount'] ?? 0),
+            (string)($data['coupon_code'] ?? ''),
+            (float)($data['gst_amount'] ?? 0),
+            (float)($data['total_paid'] ?? 0),
+            (string)($data['status'] ?? 'paid'),
+        ]);
+    } catch (Throwable $e) {
+        // Non-fatal
+    }
+}

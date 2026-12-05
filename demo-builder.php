@@ -33,9 +33,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'launch
         'products'      => is_array($data['products'] ?? null) ? array_slice($data['products'], 0, 12) : [],
     ];
 
+    $target = (($data['target'] ?? 'store') === 'admin') ? 'admin' : 'store';
     echo json_encode([
         'ok'  => true,
-        'url' => 'index.php?store=' . urlencode($slug) . '&preview=demo',
+        'url' => $target === 'admin'
+            ? 'admin/index.php?preview=demo'
+            : ('index.php?store=' . urlencode($slug) . '&preview=demo'),
     ]);
     exit;
 }
@@ -159,8 +162,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'launch
                 <a href="login.php" class="store-nav-link px-2">
                     <i class="bi bi-arrow-left me-1"></i>Back
                 </a>
-                <button type="button" class="btn btn-sm rounded-pill fw-bold px-3 launch-preview-btn" style="background:#003B95;color:#fff;">
-                    <i class="bi bi-box-arrow-up-right me-1"></i>Live Preview
+                <button type="button" class="btn btn-sm rounded-pill fw-bold px-3 launch-preview-btn" data-target="store" style="background:#003B95;color:#fff;">
+                    <i class="bi bi-shop-window me-1"></i>Store Preview
+                </button>
+                <button type="button" class="btn btn-sm rounded-pill fw-bold px-3 launch-preview-btn" data-target="admin" style="background:#EEF4FF;color:#003B95;border:1px solid #BFD4FF;">
+                    <i class="bi bi-speedometer2 me-1"></i>Admin Preview
                 </button>
                 <a href="#publishSection" class="btn btn-gv-primary btn-sm px-3">
                     Publish <i class="bi bi-arrow-down ms-1"></i>
@@ -263,8 +269,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'launch
                     <button type="button" id="addDemoProdBtn" class="btn btn-sm w-100 rounded-pill fw-bold mb-2" style="background:#003B95;color:#fff;">
                         <i class="bi bi-plus-lg me-1"></i>Add Product to Preview
                     </button>
-                    <button type="button" class="btn btn-gv-primary btn-sm w-100 py-2 launch-preview-btn">
-                        <i class="bi bi-eye-fill me-1"></i>Open Full Live Preview <i class="bi bi-box-arrow-up-right ms-1"></i>
+                    <button type="button" class="btn btn-gv-primary btn-sm w-100 py-2 mb-2 launch-preview-btn" data-target="store">
+                        <i class="bi bi-eye-fill me-1"></i>Open Full Store Preview <i class="bi bi-box-arrow-up-right ms-1"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm w-100 py-2 rounded-pill fw-bold launch-preview-btn" data-target="admin" style="background:#EEF4FF;color:#003B95;border:1.5px solid #BFD4FF;">
+                        <i class="bi bi-speedometer2 me-1"></i>Open Store Admin Dashboard <i class="bi bi-box-arrow-up-right ms-1"></i>
                     </button>
                 </div>
             </div>
@@ -589,6 +598,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'launch
                     logo: uploadedLogoData,
                     cover: uploadedCoverData,
                     products: demoProducts,
+                    target: btn.dataset.target || 'store',
                 };
 
                 const origHtml = btn.innerHTML;

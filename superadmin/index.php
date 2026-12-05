@@ -8,6 +8,7 @@ if (empty($_SESSION['superadmin_auth'])) {
 }
 
 $pdo      = getDB();
+ensurePlatformPaymentsTable($pdo);
 $plans    = getPlanCatalog($pdo);
 $features = getFeatureDefinitions();
 
@@ -34,7 +35,7 @@ if (!empty($_GET['impersonate_vendor'])) {
     }
 }
 
-$validSections = ['overview', 'sellers', 'onboard', 'pricing', 'messages', 'activity'];
+$validSections = ['overview', 'payments', 'sellers', 'onboard', 'pricing', 'messages', 'activity'];
 $section = $_GET['section'] ?? 'overview';
 if (!in_array($section, $validSections, true)) {
     $section = 'overview';
@@ -424,6 +425,62 @@ foreach ($sellers as $s) {
 $newestSellers = array_slice($sellers, 0, 5);
 
 // Section-specific queries
+$platformPaymentsCount = 0;
+try {
+    $platformPaymentsCount = (int)$pdo->query('SELECT COUNT(*) FROM platform_payments')->fetchColumn();
+} catch (Throwable $e) {}
+
+$platformPayments   = [];
+$allBuyerOrders     = [];
+$vendorOrderStats   = [];
+$saTotalSubPaid     = 0.0;
+$saTotalGstPaid     = 0.0;
+$saTotalBuyerPaid   = 0.0;
+$saBuyerPaidCount   = 0;
+
+if ($section === 'payments') {
+    try {
+        $platformPayments = $pdo->query('
+            SELECT pp.*, v.business_type, v.location, v.address, v.registered_address,
+                   v.gst_number, v.phone, v.whatsapp, v.status AS vendor_status,
+                   v.owner_name AS v_owner_name, v.owner_email AS v_owner_email,
+                   v.created_at AS vendor_created_at,
+                   (SELECT COUNT(*) FROM products p WHERE p.vendor_id = pp.vendor_id) AS product_count
+            FROM platform_payments pp
+            LEFT JOIN vendors v ON v.id = pp.vendor_id
+            ORDER BY pp.created_at DESC, pp.id DESC
+        ')->fetchAll();
+        foreach ($platformPayments as $pp) {
+            if (($pp['status'] ?? 'paid') === 'paid') {
+                $saTotalSubPaid += (float)$pp['total_paid'];
+                $saTotalGstPaid += (float)$pp['gst_amount'];
+            }
+        }
+    } catch (Throwable $e) {}
+
+    try {
+        $allBuyerOrders = $pdo->query('
+            SELECT o.*, v.name AS store_name, v.subdomain AS store_subdomain, v.owner_name AS store_owner
+            FROM orders o
+            LEFT JOIN vendors v ON v.id = o.vendor_id
+            ORDER BY o.id DESC
+            LIMIT 150
+        ')->fetchAll();
+        foreach ($allBuyerOrders as $bo) {
+            $vid = (int)$bo['vendor_id'];
+            if (!isset($vendorOrderStats[$vid])) {
+                $vendorOrderStats[$vid] = ['orders' => 0, 'revenue' => 0.0];
+            }
+            $vendorOrderStats[$vid]['orders']++;
+            if (($bo['status'] ?? '') !== 'cancelled') {
+                $vendorOrderStats[$vid]['revenue'] += (float)$bo['total_amount'];
+                $saTotalBuyerPaid += (float)$bo['total_amount'];
+                $saBuyerPaidCount++;
+            }
+        }
+    } catch (Throwable $e) {}
+}
+
 $offers = [];
 if ($section === 'pricing') {
     $offers = $pdo->query('SELECT * FROM platform_offers ORDER BY is_active DESC, id DESC')->fetchAll();
@@ -566,6 +623,10 @@ $token = csrf_token();
             </a>
 
             <div class="sa-nav-section-label mt-2">Monetization</div>
+            <a href="index.php?section=payments" class="sa-nav-link <?= $section === 'payments' ? 'active' : '' ?>">
+                <span class="sa-nav-left"><i class="bi bi-wallet2"></i> Payments &amp; Reviews</span>
+                <span class="sa-nav-badge"><?= $platformPaymentsCount ?></span>
+            </a>
             <a href="index.php?section=pricing" class="sa-nav-link <?= $section === 'pricing' ? 'active' : '' ?>">
                 <span class="sa-nav-left"><i class="bi bi-tags-fill"></i> Pricing &amp; Offers</span>
             </a>
@@ -1139,6 +1200,530 @@ $token = csrf_token();
                             </div>
                         </div>
                     </form>
+
+                <!-- =========================================================
+                     SECTION 3B: PAYMENTS, DASHBOARDS & STORE/USER REVIEW
+                     ========================================================= -->
+                <?php elseif ($section === 'payments'): ?>
+                    <div class="sa-page-head">
+                        <div>
+                            <h1 class="sa-page-title">Payments, Dashboards &amp; Store Review</h1>
+                            <p class="sa-page-sub">Review all subscription payments done on SmartB, every store dashboard created, full seller/user details, and buyer order payments.</p>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="sa-btn-ghost" id="saExportPaymentsCsv">
+                                <i class="bi bi-download"></i> Export Payments CSV
+                            </button>
+                            <a href="index.php?section=onboard" class="sa-btn-primary">
+                                <i class="bi bi-plus-lg"></i> Onboard Seller
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Platform Payments KPI Row -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-6 col-lg-3">
+                            <div class="sa-card p-3 h-100">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="small text-muted fw-semibold">Subscription Payments</span>
+                                    <span class="badge rounded-pill" style="background:#ECFDF5;color:#047857;"><i class="bi bi-check-circle-fill"></i></span>
+                                </div>
+                                <div class="h4 fw-bold mb-0" style="color:#047857;"><?= formatINR($saTotalSubPaid) ?></div>
+                                <div class="text-muted" style="font-size:0.74rem;"><?= count($platformPayments) ?> seller payment<?= count($platformPayments) === 1 ? '' : 's' ?></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3">
+                            <div class="sa-card p-3 h-100">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="small text-muted fw-semibold">Dashboards Created</span>
+                                    <span class="badge rounded-pill" style="background:#EBF2FF;color:#003B95;"><i class="bi bi-shop-window"></i></span>
+                                </div>
+                                <div class="h4 fw-bold mb-0" style="color:#003B95;"><?= $totalSellers ?></div>
+                                <div class="text-muted" style="font-size:0.74rem;"><?= $activeSellers ?> active · <?= $trialSellers ?> trial · <?= $suspendedSellers ?> suspended</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3">
+                            <div class="sa-card p-3 h-100">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="small text-muted fw-semibold">Buyer Order Payments</span>
+                                    <span class="badge rounded-pill" style="background:#FFF2E6;color:#D95800;"><i class="bi bi-bag-check-fill"></i></span>
+                                </div>
+                                <div class="h4 fw-bold mb-0" style="color:#D95800;"><?= formatINR($saTotalBuyerPaid) ?></div>
+                                <div class="text-muted" style="font-size:0.74rem;"><?= $saBuyerPaidCount ?> customer order<?= $saBuyerPaidCount === 1 ? '' : 's' ?></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3">
+                            <div class="sa-card p-3 h-100">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="small text-muted fw-semibold">GST Collected (18%)</span>
+                                    <span class="badge rounded-pill" style="background:#F3E8FF;color:#7C3AED;"><i class="bi bi-receipt"></i></span>
+                                </div>
+                                <div class="h4 fw-bold mb-0" style="color:#7C3AED;"><?= formatINR($saTotalGstPaid) ?></div>
+                                <div class="text-muted" style="font-size:0.74rem;">Across platform plan bills</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sub-Navigation Tabs -->
+                    <ul class="nav nav-pills gap-2 mb-3" id="saPaymentsTabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active rounded-pill px-3 fw-semibold" id="tab-sub-pay" data-bs-toggle="pill" data-bs-target="#paneSubPayments" type="button" role="tab">
+                                <i class="bi bi-credit-card-2-front-fill me-1"></i>Seller Plan Payments (<?= count($platformPayments) ?>)
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link rounded-pill px-3 fw-semibold" id="tab-dashboards" data-bs-toggle="pill" data-bs-target="#paneDashboards" type="button" role="tab">
+                                <i class="bi bi-speedometer2 me-1"></i>Dashboards, Stores &amp; Users (<?= $totalSellers ?>)
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link rounded-pill px-3 fw-semibold" id="tab-buyer-pay" data-bs-toggle="pill" data-bs-target="#paneBuyerPayments" type="button" role="tab">
+                                <i class="bi bi-bag-check-fill me-1"></i>Customer Order Payments (<?= count($allBuyerOrders) ?>)
+                            </button>
+                        </li>
+                    </ul>
+
+                    <div class="tab-content">
+                        <!-- TAB 1: SELLER SUBSCRIPTION / ONBOARDING PAYMENTS -->
+                        <div class="tab-pane fade show active" id="paneSubPayments" role="tabpanel">
+                            <div class="sa-card p-3 mb-3">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <select id="saPayPlanFilter" class="form-select form-select-sm rounded-pill" style="width:auto;">
+                                            <option value="">All Plans</option>
+                                            <option value="starter">Starter</option>
+                                            <option value="growth">Growth</option>
+                                            <option value="pro">Pro Brand</option>
+                                        </select>
+                                        <select id="saPayMethodFilter" class="form-select form-select-sm rounded-pill" style="width:auto;">
+                                            <option value="">All Methods</option>
+                                            <option value="upi">UPI</option>
+                                            <option value="card">Card</option>
+                                            <option value="netbanking">NetBanking</option>
+                                        </select>
+                                    </div>
+                                    <div style="min-width:220px;flex:1;max-width:320px;">
+                                        <input type="search" id="saPaySearch" class="form-control form-control-sm rounded-pill px-3" placeholder="Search PAY ref, store, seller, email...">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="sa-card overflow-hidden">
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle mb-0" id="saSubPaymentsTable">
+                                        <thead style="background:#F8FAFC;font-size:0.73rem;text-transform:uppercase;letter-spacing:0.04em;color:#64748B;">
+                                            <tr>
+                                                <th class="ps-3 py-3">Payment Ref &amp; Date</th>
+                                                <th class="py-3">Store &amp; Dashboard</th>
+                                                <th class="py-3">User / Seller</th>
+                                                <th class="py-3">Plan &amp; Method</th>
+                                                <th class="py-3 text-end">Subtotal + GST</th>
+                                                <th class="py-3 text-end">Total Paid</th>
+                                                <th class="pe-3 py-3 text-end">Review</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($platformPayments as $pp):
+                                                $vid      = (int)($pp['vendor_id'] ?? 0);
+                                                $pTier    = $pp['plan_tier'] ?? 'starter';
+                                                $pMeta    = $plans[$pTier] ?? $plans['starter'];
+                                                $oStats   = $vendorOrderStats[$vid] ?? ['orders' => 0, 'revenue' => 0.0];
+                                                $sellerNm = trim((string)($pp['seller_name'] ?: ($pp['v_owner_name'] ?? ''))) ?: $pp['store_name'];
+                                                $sellerEm = trim((string)($pp['owner_email'] ?: ($pp['v_owner_email'] ?? '')));
+                                                $ppStatus = strtolower((string)($pp['status'] ?? 'paid'));
+                                                $reviewPayload = [
+                                                    'payment_ref'        => $pp['payment_ref'],
+                                                    'payment_status'     => strtoupper($ppStatus),
+                                                    'payment_method'     => strtoupper((string)$pp['payment_method']),
+                                                    'plan_label'         => $pMeta['label'] . ' (' . ucfirst($pp['billing_cycle'] ?? 'monthly') . ')',
+                                                    'subtotal'           => formatINR((float)$pp['subtotal']),
+                                                    'discount'           => (float)$pp['discount_amount'] > 0 ? ('-' . formatINR((float)$pp['discount_amount']) . (!empty($pp['coupon_code']) ? ' (' . $pp['coupon_code'] . ')' : '')) : '₹0',
+                                                    'gst'                => formatINR((float)$pp['gst_amount']),
+                                                    'total_paid'         => formatINR((float)$pp['total_paid']),
+                                                    'paid_at'            => !empty($pp['created_at']) ? date('d M Y, h:i A', strtotime($pp['created_at'])) : '—',
+                                                    'seller_name'        => $sellerNm,
+                                                    'owner_email'        => $sellerEm ?: '—',
+                                                    'phone'              => ($pp['phone'] ?? '') ?: '—',
+                                                    'whatsapp'           => ($pp['whatsapp'] ?? '') ?: '—',
+                                                    'registered_address' => ($pp['registered_address'] ?? '') ?: 'Not provided',
+                                                    'gst_number'         => ($pp['gst_number'] ?? '') ?: 'Not provided',
+                                                    'vendor_id'          => $vid,
+                                                    'store_name'         => $pp['store_name'],
+                                                    'subdomain'          => $pp['subdomain'],
+                                                    'business_type'      => ($pp['business_type'] ?? '') ?: 'Online Store',
+                                                    'location'           => ($pp['location'] ?? '') ?: '—',
+                                                    'address'            => ($pp['address'] ?? '') ?: '—',
+                                                    'vendor_status'      => strtoupper((string)($pp['vendor_status'] ?? 'active')),
+                                                    'product_count'      => (int)($pp['product_count'] ?? 0),
+                                                    'order_count'        => (int)$oStats['orders'],
+                                                    'order_revenue'      => formatINR((float)$oStats['revenue']),
+                                                ];
+                                            ?>
+                                                <tr class="sa-pay-row"
+                                                    data-plan="<?= h(strtolower($pTier)) ?>"
+                                                    data-method="<?= h(strtolower((string)$pp['payment_method'])) ?>"
+                                                    data-search="<?= h(strtolower($pp['payment_ref'] . ' ' . $pp['store_name'] . ' ' . $pp['subdomain'] . ' ' . $sellerNm . ' ' . $sellerEm)) ?>"
+                                                    data-review='<?= h(json_encode($reviewPayload, JSON_UNESCAPED_SLASHES)) ?>'>
+                                                    <td class="ps-3 py-3">
+                                                        <div class="fw-bold font-monospace small" style="color:#003B95;"><?= h($pp['payment_ref']) ?></div>
+                                                        <div class="text-muted" style="font-size:0.74rem;"><?= !empty($pp['created_at']) ? date('d M Y, h:i A', strtotime($pp['created_at'])) : '' ?></div>
+                                                    </td>
+                                                    <td class="py-3">
+                                                        <div class="fw-semibold small text-dark"><?= h($pp['store_name']) ?></div>
+                                                        <div class="text-muted" style="font-size:0.74rem;">
+                                                            <?= h($pp['subdomain']) ?>.smartb.in · <?= (int)($pp['product_count'] ?? 0) ?> products
+                                                        </div>
+                                                    </td>
+                                                    <td class="py-3">
+                                                        <div class="fw-semibold small text-dark"><?= h($sellerNm) ?></div>
+                                                        <div class="text-muted" style="font-size:0.74rem;"><?= h($sellerEm) ?></div>
+                                                    </td>
+                                                    <td class="py-3">
+                                                        <span class="badge rounded-pill" style="background:<?= h($pMeta['badge_bg']) ?>;color:<?= h($pMeta['badge_color']) ?>;font-size:0.72rem;">
+                                                            <?= h($pMeta['label']) ?> · <?= h(ucfirst($pp['billing_cycle'] ?? 'monthly')) ?>
+                                                        </span>
+                                                        <div class="mt-1">
+                                                            <span class="badge rounded-pill bg-light text-dark border" style="font-size:0.7rem;">
+                                                                <?= h(strtoupper((string)$pp['payment_method'])) ?>
+                                                            </span>
+                                                            <?php if ($ppStatus === 'paid'): ?>
+                                                                <span class="badge rounded-pill ms-1" style="background:#ECFDF5;color:#047857;font-size:0.7rem;">Paid</span>
+                                                            <?php else: ?>
+                                                                <span class="badge rounded-pill ms-1" style="background:#FFF2E6;color:#D95800;font-size:0.7rem;"><?= h(ucfirst($ppStatus)) ?></span>
+                                                            <?php endif; ?>
+                                                        </div>
+                                                    </td>
+                                                    <td class="py-3 text-end small text-muted">
+                                                        <div><?= formatINR((float)$pp['subtotal']) ?></div>
+                                                        <div style="font-size:0.72rem;">GST: <?= formatINR((float)$pp['gst_amount']) ?></div>
+                                                    </td>
+                                                    <td class="py-3 text-end fw-bold" style="color:#07193A;">
+                                                        <?= formatINR((float)$pp['total_paid']) ?>
+                                                    </td>
+                                                    <td class="pe-3 py-3 text-end">
+                                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 sa-open-review-btn" style="font-size:0.74rem;">
+                                                            <i class="bi bi-eye me-1"></i>Review
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB 2: DASHBOARDS CREATED, STORE & USER DETAILS -->
+                        <div class="tab-pane fade" id="paneDashboards" role="tabpanel">
+                            <div class="sa-card overflow-hidden">
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle mb-0">
+                                        <thead style="background:#F8FAFC;font-size:0.73rem;text-transform:uppercase;letter-spacing:0.04em;color:#64748B;">
+                                            <tr>
+                                                <th class="ps-3 py-3">Store &amp; Dashboard</th>
+                                                <th class="py-3">User / Owner Details</th>
+                                                <th class="py-3">Business &amp; GST</th>
+                                                <th class="py-3">Plan &amp; Status</th>
+                                                <th class="py-3 text-center">Catalog / Orders</th>
+                                                <th class="pe-3 py-3 text-end">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($sellers as $s):
+                                                $vid    = (int)$s['id'];
+                                                $sTier  = isset($plans[$s['plan_tier'] ?? 'starter']) ? $s['plan_tier'] : 'starter';
+                                                $sMeta  = $plans[$sTier];
+                                                $oStats = $vendorOrderStats[$vid] ?? ['orders' => 0, 'revenue' => 0.0];
+                                                $sOwner = trim((string)($s['owner_name'] ?? '')) ?: $s['name'];
+                                                $sCycle = ($s['billing_cycle'] ?? 'monthly') === 'yearly' ? 'yearly' : 'monthly';
+                                                $sSub   = $sCycle === 'yearly' ? round((float)$s['plan_price'] * 12, 2) : (float)$s['plan_price'];
+                                                $sGst   = round($sSub * 0.18, 2);
+                                                $dashPayload = [
+                                                    'payment_ref'        => 'SUB-' . str_pad((string)$vid, 4, '0', STR_PAD_LEFT),
+                                                    'payment_status'     => strtoupper((string)($s['status'] ?? 'active')),
+                                                    'payment_method'     => 'PLATFORM PLAN',
+                                                    'plan_label'         => $sMeta['label'] . ' (' . ucfirst($sCycle) . ')',
+                                                    'subtotal'           => formatINR($sSub),
+                                                    'discount'           => '₹0',
+                                                    'gst'                => formatINR($sGst),
+                                                    'total_paid'         => formatINR($sSub + $sGst),
+                                                    'paid_at'            => !empty($s['created_at']) ? date('d M Y, h:i A', strtotime($s['created_at'])) : '—',
+                                                    'seller_name'        => $sOwner,
+                                                    'owner_email'        => ($s['owner_email'] ?? $s['contact_email'] ?? '') ?: '—',
+                                                    'phone'              => ($s['phone'] ?? '') ?: '—',
+                                                    'whatsapp'           => ($s['whatsapp'] ?? '') ?: '—',
+                                                    'registered_address' => ($s['registered_address'] ?? '') ?: 'Not provided',
+                                                    'gst_number'         => ($s['gst_number'] ?? '') ?: 'Not provided',
+                                                    'vendor_id'          => $vid,
+                                                    'store_name'         => $s['name'],
+                                                    'subdomain'          => $s['subdomain'],
+                                                    'business_type'      => ($s['business_type'] ?? '') ?: 'Online Store',
+                                                    'location'           => ($s['location'] ?? '') ?: '—',
+                                                    'address'            => ($s['address'] ?? '') ?: '—',
+                                                    'vendor_status'      => strtoupper((string)($s['status'] ?? 'active')),
+                                                    'product_count'      => (int)($s['product_count'] ?? 0),
+                                                    'order_count'        => (int)$oStats['orders'],
+                                                    'order_revenue'      => formatINR((float)$oStats['revenue']),
+                                                ];
+                                            ?>
+                                                <tr data-review='<?= h(json_encode($dashPayload, JSON_UNESCAPED_SLASHES)) ?>'>
+                                                    <td class="ps-3 py-3">
+                                                        <div class="fw-bold small text-dark"><?= h($s['name']) ?></div>
+                                                        <div class="text-muted" style="font-size:0.74rem;"><?= h($s['subdomain']) ?>.smartb.in · <?= h($s['business_type'] ?: 'Online Store') ?></div>
+                                                    </td>
+                                                    <td class="py-3">
+                                                        <div class="fw-semibold small text-dark"><?= h($sOwner) ?></div>
+                                                        <div class="text-muted" style="font-size:0.74rem;"><?= h($s['owner_email'] ?? '') ?></div>
+                                                        <?php if (!empty($s['phone'])): ?>
+                                                            <div class="text-muted" style="font-size:0.72rem;"><?= h($s['phone']) ?></div>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="py-3 small">
+                                                        <div class="text-dark"><?= h($s['location'] ?: '—') ?></div>
+                                                        <div class="text-muted" style="font-size:0.72rem;">GST: <?= h($s['gst_number'] ?: 'Not provided') ?></div>
+                                                    </td>
+                                                    <td class="py-3">
+                                                        <span class="badge rounded-pill" style="background:<?= h($sMeta['badge_bg']) ?>;color:<?= h($sMeta['badge_color']) ?>;font-size:0.72rem;">
+                                                            <?= h($sMeta['label']) ?> · <?= formatINR((float)$s['plan_price']) ?>/mo
+                                                        </span>
+                                                        <div class="mt-1">
+                                                            <span class="badge rounded-pill <?= ($s['status'] ?? 'active') === 'active' ? 'bg-success-subtle text-success' : (($s['status'] ?? '') === 'trial' ? 'bg-warning-subtle text-warning' : 'bg-danger-subtle text-danger') ?>" style="font-size:0.7rem;">
+                                                                <?= h(ucfirst($s['status'] ?? 'active')) ?>
+                                                            </span>
+                                                        </div>
+                                                    </td>
+                                                    <td class="py-3 text-center small">
+                                                        <div class="fw-semibold"><?= (int)($s['product_count'] ?? 0) ?> products</div>
+                                                        <div class="text-muted" style="font-size:0.74rem;"><?= (int)$oStats['orders'] ?> orders (<?= formatINR((float)$oStats['revenue']) ?>)</div>
+                                                    </td>
+                                                    <td class="pe-3 py-3 text-end">
+                                                        <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-2.5 sa-open-review-btn" style="font-size:0.72rem;">
+                                                                <i class="bi bi-eye"></i> Details
+                                                            </button>
+                                                            <a href="index.php?impersonate_vendor=<?= $vid ?>" class="btn btn-sm btn-primary rounded-pill px-2.5" style="font-size:0.72rem;" title="Open Seller Dashboard">
+                                                                <i class="bi bi-speedometer2"></i> Dashboard
+                                                            </a>
+                                                            <a href="../index.php?store=<?= urlencode($s['subdomain']) ?>" target="_blank" class="btn btn-sm btn-light border rounded-pill px-2" style="font-size:0.72rem;" title="Live Storefront">
+                                                                <i class="bi bi-box-arrow-up-right"></i>
+                                                            </a>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB 3: CUSTOMER ORDER PAYMENTS ACROSS ALL STORES -->
+                        <div class="tab-pane fade" id="paneBuyerPayments" role="tabpanel">
+                            <?php if (empty($allBuyerOrders)): ?>
+                                <div class="sa-card p-5 text-center text-muted">
+                                    <i class="bi bi-bag-x fs-1 d-block mb-2"></i>
+                                    No customer order payments have been placed across SmartB stores yet.
+                                </div>
+                            <?php else: ?>
+                                <div class="sa-card overflow-hidden">
+                                    <div class="table-responsive">
+                                        <table class="table table-hover align-middle mb-0">
+                                            <thead style="background:#F8FAFC;font-size:0.73rem;text-transform:uppercase;letter-spacing:0.04em;color:#64748B;">
+                                                <tr>
+                                                    <th class="ps-3 py-3">Order / Pay Ref</th>
+                                                    <th class="py-3">Storefront</th>
+                                                    <th class="py-3">Buyer Details</th>
+                                                    <th class="py-3">Method &amp; Status</th>
+                                                    <th class="pe-3 py-3 text-end">Amount</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <?php foreach ($allBuyerOrders as $bo):
+                                                    $bMethod = strtoupper(trim((string)($bo['payment_method'] ?: 'COD')));
+                                                    $isCod   = ($bMethod === 'COD');
+                                                    $bStatus = (string)($bo['status'] ?? 'placed');
+                                                    $payTag  = $bStatus === 'cancelled'
+                                                        ? ['Cancelled / Refunded', '#FEF2F2', '#DC2626']
+                                                        : (($isCod && $bStatus !== 'delivered')
+                                                            ? ['Pending COD', '#FFF2E6', '#D95800']
+                                                            : ['Paid', '#ECFDF5', '#047857']);
+                                                ?>
+                                                    <tr>
+                                                        <td class="ps-3 py-3">
+                                                            <div class="fw-bold font-monospace small" style="color:#003B95;"><?= h($bo['order_code']) ?></div>
+                                                            <div class="text-muted" style="font-size:0.74rem;"><?= !empty($bo['created_at']) ? date('d M Y, h:i A', strtotime($bo['created_at'])) : '' ?></div>
+                                                        </td>
+                                                        <td class="py-3">
+                                                            <div class="fw-semibold small text-dark"><?= h($bo['store_name'] ?? 'Store') ?></div>
+                                                            <div class="text-muted" style="font-size:0.74rem;"><?= h($bo['store_subdomain'] ?? '') ?>.smartb.in</div>
+                                                        </td>
+                                                        <td class="py-3">
+                                                            <div class="fw-semibold small text-dark"><?= h($bo['buyer_name']) ?></div>
+                                                            <div class="text-muted" style="font-size:0.74rem;"><?= h($bo['buyer_phone']) ?><?= !empty($bo['buyer_email']) ? ' · ' . h($bo['buyer_email']) : '' ?></div>
+                                                        </td>
+                                                        <td class="py-3">
+                                                            <span class="badge rounded-pill bg-light text-dark border" style="font-size:0.72rem;"><?= h($bMethod) ?></span>
+                                                            <span class="badge rounded-pill ms-1" style="background:<?= $payTag[1] ?>;color:<?= $payTag[2] ?>;font-size:0.72rem;"><?= $payTag[0] ?></span>
+                                                        </td>
+                                                        <td class="pe-3 py-3 text-end fw-bold" style="color:#07193A;">
+                                                            <?= formatINR((float)$bo['total_amount']) ?>
+                                                        </td>
+                                                    </tr>
+                                                <?php endforeach; ?>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
+                    <!-- FULL STORE, USER & PAYMENT REVIEW MODAL -->
+                    <div class="modal fade" id="saReviewModal" tabindex="-1" aria-hidden="true">
+                        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+                            <div class="modal-content rounded-4 border-0 shadow-lg">
+                                <div class="modal-header border-bottom">
+                                    <div>
+                                        <h5 class="modal-title fw-bold mb-0"><i class="bi bi-shield-check me-2 text-primary"></i>Payment, Store &amp; User Review</h5>
+                                        <div class="small text-muted font-monospace" id="revHeaderRef"></div>
+                                    </div>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <!-- 1. Payment Summary -->
+                                    <div class="p-3 rounded-3 mb-3" style="background:#F8FAFF;border:1px solid #DCE5F4;">
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                            <div class="fw-bold small text-uppercase" style="color:#003B95;letter-spacing:0.04em;"><i class="bi bi-credit-card-2-front me-1"></i>Payment Details</div>
+                                            <span class="badge rounded-pill px-3 py-1" id="revPayStatus" style="background:#ECFDF5;color:#047857;"></span>
+                                        </div>
+                                        <div class="row g-2 small">
+                                            <div class="col-6 col-md-4"><span class="text-muted d-block">Plan</span><strong id="revPlan"></strong></div>
+                                            <div class="col-6 col-md-4"><span class="text-muted d-block">Method</span><strong id="revMethod"></strong></div>
+                                            <div class="col-6 col-md-4"><span class="text-muted d-block">Paid On</span><strong id="revDate"></strong></div>
+                                            <div class="col-6 col-md-3"><span class="text-muted d-block">Subtotal</span><strong id="revSub"></strong></div>
+                                            <div class="col-6 col-md-3"><span class="text-muted d-block">Discount</span><strong id="revDisc"></strong></div>
+                                            <div class="col-6 col-md-3"><span class="text-muted d-block">GST (18%)</span><strong id="revGst"></strong></div>
+                                            <div class="col-6 col-md-3"><span class="text-muted d-block">Total Paid</span><strong class="text-success" id="revTotal"></strong></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="row g-3">
+                                        <!-- 2. User / Seller Details -->
+                                        <div class="col-md-6">
+                                            <div class="p-3 rounded-3 h-100" style="background:#FAFBFD;border:1px solid #E2E8F0;">
+                                                <div class="fw-bold small text-uppercase mb-2" style="color:#07193A;letter-spacing:0.04em;"><i class="bi bi-person-badge me-1 text-primary"></i>User / Seller Details</div>
+                                                <div class="small mb-2"><span class="text-muted d-block">Full Name</span><strong id="revSellerName"></strong></div>
+                                                <div class="small mb-2"><span class="text-muted d-block">Login Email</span><strong id="revEmail"></strong></div>
+                                                <div class="small mb-2"><span class="text-muted d-block">Phone / WhatsApp</span><strong id="revPhone"></strong></div>
+                                                <div class="small mb-2"><span class="text-muted d-block">GST Number</span><strong id="revGstNum"></strong></div>
+                                                <div class="small mb-0"><span class="text-muted d-block">Registered Business Address</span><span id="revRegAddr"></span></div>
+                                            </div>
+                                        </div>
+                                        <!-- 3. Store & Dashboard Details -->
+                                        <div class="col-md-6">
+                                            <div class="p-3 rounded-3 h-100" style="background:#FAFBFD;border:1px solid #E2E8F0;">
+                                                <div class="fw-bold small text-uppercase mb-2" style="color:#07193A;letter-spacing:0.04em;"><i class="bi bi-shop-window me-1 text-warning"></i>Store &amp; Dashboard Details</div>
+                                                <div class="small mb-2"><span class="text-muted d-block">Store Name</span><strong id="revStoreName"></strong></div>
+                                                <div class="small mb-2"><span class="text-muted d-block">Subdomain</span><strong class="font-monospace text-primary" id="revSubdomain"></strong></div>
+                                                <div class="small mb-2"><span class="text-muted d-block">Business Category &amp; Status</span><strong id="revBizType"></strong></div>
+                                                <div class="small mb-2"><span class="text-muted d-block">Store Location / Address</span><span id="revLocation"></span></div>
+                                                <div class="small mb-0"><span class="text-muted d-block">Dashboard Metrics</span><strong id="revMetrics"></strong></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="modal-footer border-top d-flex justify-content-between flex-wrap gap-2">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Close</button>
+                                    <div class="d-flex gap-2">
+                                        <a href="#" target="_blank" id="revStorefrontLink" class="btn btn-sm btn-outline-primary rounded-pill px-3">
+                                            <i class="bi bi-box-arrow-up-right me-1"></i>Live Storefront
+                                        </a>
+                                        <a href="#" id="revDashboardLink" class="btn btn-sm btn-primary rounded-pill px-3">
+                                            <i class="bi bi-speedometer2 me-1"></i>Open Seller Dashboard
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <script>
+                        document.addEventListener('DOMContentLoaded', () => {
+                            const payRows = Array.from(document.querySelectorAll('.sa-pay-row'));
+                            const planSel = document.getElementById('saPayPlanFilter');
+                            const methSel = document.getElementById('saPayMethodFilter');
+                            const searchIn = document.getElementById('saPaySearch');
+
+                            function filterSaPayments() {
+                                const pl = (planSel?.value || '').toLowerCase();
+                                const me = (methSel?.value || '').toLowerCase();
+                                const q  = (searchIn?.value || '').trim().toLowerCase();
+                                payRows.forEach((tr) => {
+                                    const ok = (!pl || tr.dataset.plan === pl)
+                                        && (!me || tr.dataset.method === me)
+                                        && (!q || (tr.dataset.search || '').includes(q));
+                                    tr.classList.toggle('d-none', !ok);
+                                });
+                            }
+                            planSel?.addEventListener('change', filterSaPayments);
+                            methSel?.addEventListener('change', filterSaPayments);
+                            searchIn?.addEventListener('input', filterSaPayments);
+
+                            // Open Store, User & Payment Review Modal
+                            const revModalEl = document.getElementById('saReviewModal');
+                            const revModal   = revModalEl ? new bootstrap.Modal(revModalEl) : null;
+                            document.querySelectorAll('.sa-open-review-btn').forEach((btn) => {
+                                btn.addEventListener('click', () => {
+                                    const tr = btn.closest('tr[data-review]');
+                                    if (!tr) return;
+                                    const d = JSON.parse(tr.dataset.review || '{}');
+                                    document.getElementById('revHeaderRef').textContent = `${d.payment_ref || ''} · ${d.store_name || ''}`;
+                                    document.getElementById('revPayStatus').textContent = d.payment_status || 'PAID';
+                                    document.getElementById('revPlan').textContent = d.plan_label || '—';
+                                    document.getElementById('revMethod').textContent = d.payment_method || '—';
+                                    document.getElementById('revDate').textContent = d.paid_at || '—';
+                                    document.getElementById('revSub').textContent = d.subtotal || '—';
+                                    document.getElementById('revDisc').textContent = d.discount || '₹0';
+                                    document.getElementById('revGst').textContent = d.gst || '—';
+                                    document.getElementById('revTotal').textContent = d.total_paid || '—';
+                                    document.getElementById('revSellerName').textContent = d.seller_name || '—';
+                                    document.getElementById('revEmail').textContent = d.owner_email || '—';
+                                    document.getElementById('revPhone').textContent = [d.phone, d.whatsapp && d.whatsapp !== d.phone ? ('WA: ' + d.whatsapp) : ''].filter(Boolean).join(' · ');
+                                    document.getElementById('revGstNum').textContent = d.gst_number || 'Not provided';
+                                    document.getElementById('revRegAddr').textContent = d.registered_address || 'Not provided';
+                                    document.getElementById('revStoreName').textContent = d.store_name || '—';
+                                    document.getElementById('revSubdomain').textContent = (d.subdomain || '') + '.smartb.in';
+                                    document.getElementById('revBizType').textContent = `${d.business_type || 'Online Store'} · ${d.vendor_status || 'ACTIVE'}`;
+                                    document.getElementById('revLocation').textContent = [d.location, d.address !== '—' ? d.address : ''].filter(Boolean).join(' — ');
+                                    document.getElementById('revMetrics').textContent = `${d.product_count ?? 0} products · ${d.order_count ?? 0} orders (${d.order_revenue || '₹0'})`;
+
+                                    const dashLink = document.getElementById('revDashboardLink');
+                                    const storeLink = document.getElementById('revStorefrontLink');
+                                    if (dashLink) dashLink.href = 'index.php?impersonate_vendor=' + encodeURIComponent(d.vendor_id || 0);
+                                    if (storeLink) storeLink.href = '../index.php?store=' + encodeURIComponent(d.subdomain || '');
+                                    revModal?.show();
+                                });
+                            });
+
+                            // Export CSV
+                            document.getElementById('saExportPaymentsCsv')?.addEventListener('click', () => {
+                                const header = ['Payment Ref', 'Date', 'Store', 'Subdomain', 'Seller', 'Email', 'Plan', 'Method', 'Subtotal', 'GST', 'Total Paid', 'Status'];
+                                const lines = [header.join(',')];
+                                payRows.forEach((tr) => {
+                                    if (tr.classList.contains('d-none')) return;
+                                    const d = JSON.parse(tr.dataset.review || '{}');
+                                    lines.push([d.payment_ref, d.paid_at, d.store_name, d.subdomain, d.seller_name, d.owner_email, d.plan_label, d.payment_method, d.subtotal, d.gst, d.total_paid, d.payment_status]
+                                        .map((v) => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','));
+                                });
+                                const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                                const a = document.createElement('a');
+                                a.href = URL.createObjectURL(blob);
+                                a.download = 'smartb-platform-payments.csv';
+                                a.click();
+                                URL.revokeObjectURL(a.href);
+                            });
+                        });
+                    </script>
 
                 <!-- =========================================================
                      SECTION 4: PRICING & PROMOTIONAL OFFERS

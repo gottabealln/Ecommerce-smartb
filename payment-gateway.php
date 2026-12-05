@@ -128,6 +128,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $newVendorId = (int)$pdo->lastInsertId();
                 $payRef      = 'PAY-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
                 $gstNote     = !empty($pending['gst_number']) ? ' · GST: ' . $pending['gst_number'] : '';
+                $paidSub     = max(0, round($baseAmount - $discountAmt, 2));
+                $paidGst     = round($paidSub * 0.18, 2);
+                $paidTotal   = round($paidSub + $paidGst, 2);
+
+                recordPlatformPayment($pdo, [
+                    'payment_ref'     => $payRef,
+                    'vendor_id'       => $newVendorId,
+                    'seller_name'     => $pending['seller_name'],
+                    'owner_email'     => $pending['email'],
+                    'store_name'      => $pending['business_name'],
+                    'subdomain'       => $pending['subdomain'],
+                    'plan_tier'       => $planTier,
+                    'billing_cycle'   => $billingCycle,
+                    'payment_method'  => $payMethod,
+                    'subtotal'        => $paidSub,
+                    'discount_amount' => $discountAmt,
+                    'coupon_code'     => $appliedOffer['code'] ?? '',
+                    'gst_amount'      => $paidGst,
+                    'total_paid'      => $paidTotal,
+                    'status'          => 'paid',
+                ]);
 
                 logSellerActivity(
                     $pdo,

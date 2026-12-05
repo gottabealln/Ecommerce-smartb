@@ -8,45 +8,97 @@ require_once dirname(__DIR__) . '/includes/webpush_helper.php';
 
 $pdo = getDB();
 
-// Require Seller Login
-if (empty($_SESSION['vendor_id'])) {
-    header('Location: ../login.php');
-    exit;
-}
+$isAdminDemo = (($_GET['preview'] ?? '') === 'demo');
+$activeVendorId = 0;
+$vendor = null;
 
-$activeVendorId = (int)$_SESSION['vendor_id'];
-$stmt = $pdo->prepare('SELECT * FROM vendors WHERE id = ? LIMIT 1');
-$stmt->execute([$activeVendorId]);
-$vendor = $stmt->fetch();
+if ($isAdminDemo) {
+    $ds = $_SESSION['demo_store'] ?? [];
+    $demoName = trim((string)($ds['name'] ?? '')) ?: 'Aura Craft Bakery';
+    $demoSlug = preg_replace('/[^a-z0-9\-]/', '', strtolower(trim((string)($ds['subdomain'] ?? '')))) ?: 'auracraftbakery';
+    $words = preg_split('/\s+/', $demoName) ?: ['SB'];
+    $demoInitials = strtoupper(substr($words[0] ?? 'S', 0, 1) . substr($words[1] ?? ($words[0] ?? 'B'), 0, 1));
+    $vendor = [
+        'id'             => 0,
+        'subdomain'      => $demoSlug,
+        'name'           => $demoName,
+        'logo_initials'  => $demoInitials,
+        'business_type'  => trim((string)($ds['business_type'] ?? '')) ?: 'Artisan Bakery & Cafe',
+        'tagline'        => trim((string)($ds['tagline'] ?? '')) ?: 'Freshly baked sourdough, pastries & seasonal gift boxes.',
+        'bio'            => trim((string)($ds['bio'] ?? '')) ?: 'Small-batch artisan bakery crafting slow-fermented loaves, flaky croissants, and celebration cakes every morning.',
+        'location'       => trim((string)($ds['location'] ?? '')) ?: 'Indiranagar, Bengaluru',
+        'address'        => '100 Feet Road, HAL 2nd Stage, Indiranagar, Bengaluru, Karnataka 560038',
+        'response_time'  => 'Replies in ~10 mins',
+        'business_hours' => 'Daily · 8:00 AM – 9:00 PM',
+        'shipping_note'  => 'Same-day local delivery & pan-India express shipping on dry bakes',
+        'return_policy'  => '100% freshness guarantee with instant replacement',
+        'contact_email'  => 'hello@' . $demoSlug . '.smartb.in',
+        'phone'          => '+91 98450 12345',
+        'whatsapp'       => '919845012345',
+        'instagram'      => '@' . $demoSlug,
+        'theme_primary'  => $ds['theme_primary'] ?? '#003B95',
+        'theme_accent'   => $ds['theme_accent'] ?? '#FF7A00',
+        'logo_path'      => $ds['logo_path'] ?? '',
+        'banner_path'    => $ds['banner_path'] ?? 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=1400&q=80',
+        'plan_tier'      => 'pro',
+        'can_analytics'  => 1,
+        'can_video'      => 1,
+        'rating'         => 4.9,
+        'reviews_count'  => 148,
+        'layout_order'   => 'products,offers_banner,highlights,policies,reviews',
+    ];
+} else {
+    // Require Seller Login
+    if (empty($_SESSION['vendor_id'])) {
+        header('Location: ../login.php');
+        exit;
+    }
 
-if (!$vendor) {
-    unset($_SESSION['vendor_id']);
-    header('Location: ../login.php');
-    exit;
+    $activeVendorId = (int)$_SESSION['vendor_id'];
+    $stmt = $pdo->prepare('SELECT * FROM vendors WHERE id = ? LIMIT 1');
+    $stmt->execute([$activeVendorId]);
+    $vendor = $stmt->fetch();
+
+    if (!$vendor) {
+        unset($_SESSION['vendor_id']);
+        header('Location: ../login.php');
+        exit;
+    }
 }
 
 $tab = $_GET['tab'] ?? 'store';
-if (!in_array($tab, ['store', 'products', 'categories', 'orders', 'analytics', 'notifications', 'support'], true)) {
+if (!in_array($tab, ['store', 'products', 'categories', 'orders', 'payments', 'analytics', 'notifications', 'support'], true)) {
     $tab = 'store';
 }
 
-$planCatalog   = getPlanCatalog($pdo);
-$vendorTier    = isset($planCatalog[$vendor['plan_tier'] ?? 'starter']) ? $vendor['plan_tier'] : 'starter';
-$vendorPlan    = $planCatalog[$vendorTier];
-$canAnalytics  = !empty($vendor['can_analytics']) || ($vendorTier !== 'starter');
+$adminDemoParam   = $isAdminDemo ? '&preview=demo' : '';
+$planCatalog      = getPlanCatalog($pdo);
+$vendorTier       = isset($planCatalog[$vendor['plan_tier'] ?? 'starter']) ? $vendor['plan_tier'] : 'starter';
+$vendorPlan       = $planCatalog[$vendorTier];
+$canAnalytics     = !empty($vendor['can_analytics']) || ($vendorTier !== 'starter');
 $showAnalyticsTab = ($vendorTier !== 'starter') || !empty($vendor['can_analytics']);
 
 function setFlash(string $type, string $msg): void {
     $_SESSION['admin_flash'] = ['type' => $type, 'msg' => $msg];
 }
 
-function redirectAdmin(string $tab, int $vendorId): void {
-    header('Location: index.php?tab=' . urlencode($tab) . '&vendor_id=' . $vendorId);
+function redirectAdmin(string $tab, int $vendorId, bool $isDemo = false): void {
+    $url = 'index.php?tab=' . urlencode($tab) . '&vendor_id=' . $vendorId . ($isDemo ? '&preview=demo' : '');
+    header('Location: ' . $url);
     exit;
 }
 
 // Handle POST Actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
+    if ($isAdminDemo) {
+        if (($_POST['action'] ?? '') === 'mark_order_opened') {
+            header('Content-Type: application/json');
+            echo json_encode(['ok' => true, 'demo' => true]);
+            exit;
+        }
+        setFlash('warning', 'Demo Preview Mode — publish your store live to save changes, manage real orders, and upload files.');
+        redirectAdmin($tab, 0, true);
+    }
     if (!verify_csrf($_POST['csrf_token'] ?? null)) {
         setFlash('danger', 'Session expired. Please try again.');
         redirectAdmin($tab, $activeVendorId);
@@ -769,6 +821,190 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
 // Fetch notifications & subscriber count
 $storeNotifications = [];
 $subscriberCount    = 0;
+$vendorOrders       = [];
+$pendingOrdersCount = 0;
+$totalOrderRevenue  = 0.0;
+$unreadSupportCount = 0;
+$supportMessages    = [];
+$products           = [];
+$mediaByProduct     = [];
+$existingCategories = ['Workspace', 'Audio', 'Lighting', 'Accessories', 'Apparel', 'Home', 'Tech'];
+$productCategories  = ['All'];
+$managedCategories  = [];
+
+if ($isAdminDemo) {
+    $subscriberCount = 48;
+    $storeNotifications = [
+        [
+            'id' => 901,
+            'title' => 'Weekend Offer: Flat 20% Off Bestsellers',
+            'body' => 'Fresh seasonal drop is now live on ' . $vendor['name'] . '. Order before Sunday midnight!',
+            'notif_type' => 'offer',
+            'target_url' => '',
+            'created_at' => date('Y-m-d H:i:s', strtotime('-2 hours')),
+        ],
+        [
+            'id' => 902,
+            'title' => 'New Arrivals Added to Storefront',
+            'body' => 'Explore our latest curated items with same-day dispatch.',
+            'notif_type' => 'new_product',
+            'target_url' => '',
+            'created_at' => date('Y-m-d H:i:s', strtotime('-2 days')),
+        ],
+    ];
+
+    $dsProducts = $_SESSION['demo_store']['products'] ?? [];
+    if (!empty($dsProducts) && is_array($dsProducts)) {
+        $idx = 1;
+        foreach ($dsProducts as $dp) {
+            $realP  = (float)($dp['real'] ?? $dp['price'] ?? 499);
+            $offerP = isset($dp['offer']) && (float)$dp['offer'] > 0 && (float)$dp['offer'] < $realP ? (float)$dp['offer'] : null;
+            $products[] = [
+                'id'             => 1000 + $idx,
+                'vendor_id'      => 0,
+                'name'           => (string)($dp['name'] ?? ('Sample Product ' . $idx)),
+                'category'       => (string)($dp['category'] ?? 'Featured'),
+                'price'          => $offerP !== null ? $offerP : $realP,
+                'original_price' => $offerP !== null ? $realP : null,
+                'stock'          => 18 - ($idx * 2),
+                'rating'         => 4.8,
+                'reviews'        => 24 + ($idx * 7),
+                'badge'          => $offerP !== null ? ('-' . round((($realP - $offerP) / $realP) * 100) . '%') : ($idx === 1 ? 'Bestseller' : 'New'),
+                'badge_type'     => $offerP !== null ? 'sale' : 'accent',
+                'image_path'     => (string)($dp['img'] ?? 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80'),
+                'description'    => 'Curated demo product from ' . $vendor['name'] . '. Try clicking Edit and using Auto-Generate Description!',
+                'options_json'   => json_encode([['name' => 'Size', 'values' => ['Regular', 'Large']], ['name' => 'Pack', 'values' => ['Single', 'Gift Box']]]),
+                'is_featured'    => $idx <= 2 ? 1 : 0,
+                'is_new_arrival' => $idx === 1 ? 1 : 0,
+            ];
+            $idx++;
+        }
+    } else {
+        $products = [
+            [
+                'id' => 1001, 'vendor_id' => 0, 'name' => 'Country Sourdough Boule', 'category' => 'Artisan Breads',
+                'price' => 320.00, 'original_price' => 380.00, 'stock' => 14, 'rating' => 4.9, 'reviews' => 62,
+                'badge' => '-16%', 'badge_type' => 'sale',
+                'image_path' => 'https://images.unsplash.com/photo-1585478259715-876acc5be8eb?auto=format&fit=crop&w=600&q=80',
+                'description' => '36-hour naturally leavened sourdough loaf with a crackling crust and soft airy crumb.',
+                'options_json' => json_encode([['name' => 'Weight', 'values' => ['500g', '900g']], ['name' => 'Slice', 'values' => ['Whole Loaf', 'Pre-Sliced']]]),
+                'is_featured' => 1, 'is_new_arrival' => 1,
+            ],
+            [
+                'id' => 1002, 'vendor_id' => 0, 'name' => 'French Butter Croissant Box', 'category' => 'Pastries',
+                'price' => 540.00, 'original_price' => 650.00, 'stock' => 9, 'rating' => 4.8, 'reviews' => 41,
+                'badge' => 'Bestseller', 'badge_type' => 'accent',
+                'image_path' => 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=600&q=80',
+                'description' => 'Hand-laminated golden croissants baked fresh every morning with cultured Normandy butter.',
+                'options_json' => json_encode([['name' => 'Pack Size', 'values' => ['Box of 4', 'Box of 8']]]),
+                'is_featured' => 1, 'is_new_arrival' => 0,
+            ],
+            [
+                'id' => 1003, 'vendor_id' => 0, 'name' => 'Belgian Dark Chocolate Babka', 'category' => 'Pastries',
+                'price' => 490.00, 'original_price' => null, 'stock' => 11, 'rating' => 4.9, 'reviews' => 29,
+                'badge' => 'New', 'badge_type' => 'dark',
+                'image_path' => 'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?auto=format&fit=crop&w=600&q=80',
+                'description' => 'Swirled brioche loaf layered with 70% dark chocolate ganache and toasted hazelnuts.',
+                'options_json' => json_encode([['name' => 'Weight', 'values' => ['450g', '750g']]]),
+                'is_featured' => 0, 'is_new_arrival' => 1,
+            ],
+            [
+                'id' => 1004, 'vendor_id' => 0, 'name' => 'Festive Artisan Hamper', 'category' => 'Gift Boxes',
+                'price' => 1499.00, 'original_price' => 1850.00, 'stock' => 6, 'rating' => 5.0, 'reviews' => 18,
+                'badge' => '-19%', 'badge_type' => 'sale',
+                'image_path' => 'https://images.unsplash.com/photo-1549931319-a545dcf3bc73?auto=format&fit=crop&w=600&q=80',
+                'description' => 'Curated celebration box featuring freshly baked cookies, granola jar, and sourdough crackers.',
+                'options_json' => json_encode([['name' => 'Box Style', 'values' => ['Classic Ribbon', 'Kraft Gift Box']]]),
+                'is_featured' => 1, 'is_new_arrival' => 1,
+            ],
+        ];
+    }
+
+    foreach ($products as $p) {
+        if (!in_array($p['category'], $existingCategories, true)) {
+            $existingCategories[] = $p['category'];
+        }
+        if (!in_array($p['category'], $productCategories, true)) {
+            $productCategories[] = $p['category'];
+        }
+        $cName = trim((string)$p['category']) ?: 'General';
+        $key   = strtolower($cName);
+        if (!isset($managedCategories[$key])) {
+            $managedCategories[$key] = [
+                'id'            => 0,
+                'name'          => $cName,
+                'image_path'    => '',
+                'preview_url'   => '',
+                'description'   => 'Handpicked ' . strtolower($cName) . ' collection.',
+                'product_count' => 0,
+                'fallback_img'  => assetUrl($p['image_path'], '../'),
+            ];
+        }
+        $managedCategories[$key]['product_count']++;
+    }
+
+    $p0 = $products[0];
+    $p1 = $products[1] ?? $products[0];
+    $p2 = $products[2] ?? $products[0];
+    $vendorOrders = [
+        [
+            'id' => 5004, 'order_code' => 'SB-2026-2041', 'status' => 'placed', 'is_opened' => 0,
+            'buyer_name' => 'Aarav Sharma', 'buyer_phone' => '+91 98765 43210', 'buyer_email' => 'aarav.sharma@example.com',
+            'shipping_address' => '42 Residency Road, Ashok Nagar', 'city' => 'Bengaluru', 'state' => 'Karnataka', 'pincode' => '560025',
+            'payment_method' => 'UPI', 'total_amount' => (float)$p0['price'] * 2,
+            'courier_name' => '', 'tracking_number' => '', 'tracking_note' => 'Awaiting seller confirmation',
+            'created_at' => date('Y-m-d H:i:s', strtotime('-18 minutes')),
+            'items' => [['product_name' => $p0['name'], 'quantity' => 2, 'unit_price' => (float)$p0['price'], 'line_total' => (float)$p0['price'] * 2, 'selected_options' => 'Regular · Single']],
+        ],
+        [
+            'id' => 5003, 'order_code' => 'SB-2026-2038', 'status' => 'packed', 'is_opened' => 1,
+            'buyer_name' => 'Meera Nair', 'buyer_phone' => '+91 98201 44556', 'buyer_email' => 'meera.nair@example.com',
+            'shipping_address' => '19 Sea View Apartments, Bandra West', 'city' => 'Mumbai', 'state' => 'Maharashtra', 'pincode' => '400050',
+            'payment_method' => 'Card', 'total_amount' => (float)$p1['price'],
+            'courier_name' => 'Delhivery Express (Demo API)', 'tracking_number' => 'DLV8841209IN', 'tracking_note' => 'Packed and ready for courier pickup',
+            'created_at' => date('Y-m-d H:i:s', strtotime('-3 hours')),
+            'items' => [['product_name' => $p1['name'], 'quantity' => 1, 'unit_price' => (float)$p1['price'], 'line_total' => (float)$p1['price'], 'selected_options' => '']],
+        ],
+        [
+            'id' => 5002, 'order_code' => 'SB-2026-2029', 'status' => 'shipped', 'is_opened' => 1,
+            'buyer_name' => 'Rohan Kulkarni', 'buyer_phone' => '+91 97654 22110', 'buyer_email' => 'rohan.k@example.com',
+            'shipping_address' => '804 Koregaon Park Lane 6', 'city' => 'Pune', 'state' => 'Maharashtra', 'pincode' => '411001',
+            'payment_method' => 'UPI', 'total_amount' => (float)$p2['price'] + (float)$p0['price'],
+            'courier_name' => 'Shiprocket Surface (Demo API)', 'tracking_number' => 'SR99120455IN', 'tracking_note' => 'In transit — arriving tomorrow',
+            'created_at' => date('Y-m-d H:i:s', strtotime('-1 day')),
+            'items' => [
+                ['product_name' => $p2['name'], 'quantity' => 1, 'unit_price' => (float)$p2['price'], 'line_total' => (float)$p2['price'], 'selected_options' => ''],
+                ['product_name' => $p0['name'], 'quantity' => 1, 'unit_price' => (float)$p0['price'], 'line_total' => (float)$p0['price'], 'selected_options' => ''],
+            ],
+        ],
+        [
+            'id' => 5001, 'order_code' => 'SB-2026-2015', 'status' => 'delivered', 'is_opened' => 1,
+            'buyer_name' => 'Priya Menon', 'buyer_phone' => '+91 98451 88776', 'buyer_email' => 'priya.menon@example.com',
+            'shipping_address' => '14 Jubilee Hills Road 36', 'city' => 'Hyderabad', 'state' => 'Telangana', 'pincode' => '500033',
+            'payment_method' => 'COD', 'total_amount' => (float)$p1['price'] * 2,
+            'courier_name' => 'BlueDart Priority (Demo API)', 'tracking_number' => 'BD77201944IN', 'tracking_note' => 'Delivered and signed by buyer',
+            'created_at' => date('Y-m-d H:i:s', strtotime('-4 days')),
+            'items' => [['product_name' => $p1['name'], 'quantity' => 2, 'unit_price' => (float)$p1['price'], 'line_total' => (float)$p1['price'] * 2, 'selected_options' => '']],
+        ],
+    ];
+    foreach ($vendorOrders as $vo) {
+        if (in_array($vo['status'], ['placed', 'confirmed', 'packed'], true)) {
+            $pendingOrdersCount++;
+        }
+        if ($vo['status'] !== 'cancelled') {
+            $totalOrderRevenue += (float)$vo['total_amount'];
+        }
+    }
+
+    $supportMessages = [
+        [
+            'id' => 1,
+            'sender_role' => 'superadmin',
+            'message' => 'Welcome to SmartB Store Studio! Once you publish your store, our Super Admin team is right here to help with custom domains, shipping setup, or payouts.',
+            'created_at' => date('Y-m-d H:i:s', strtotime('-1 hour')),
+        ],
+    ];
+} else {
 try {
     $scStmt = $pdo->prepare('SELECT COUNT(*) FROM notification_subscribers WHERE vendor_id = ?');
     $scStmt->execute([$activeVendorId]);
@@ -782,9 +1018,6 @@ try {
 }
 
 // Fetch vendor orders for Orders tab, badges & Analytics
-$vendorOrders       = [];
-$pendingOrdersCount = 0;
-$totalOrderRevenue  = 0.0;
 try {
     $oStmt = $pdo->prepare("
         SELECT * FROM orders
@@ -811,8 +1044,6 @@ try {
 }
 
 // Fetch support messages & unread count
-$unreadSupportCount = 0;
-$supportMessages    = [];
 try {
     $uStmt = $pdo->prepare('SELECT COUNT(*) FROM support_messages WHERE vendor_id = ? AND sender_role = "superadmin" AND is_read = 0');
     $uStmt->execute([$activeVendorId]);
@@ -831,11 +1062,6 @@ try {
 }
 
 // Fetch products & categories
-$products = [];
-$mediaByProduct = [];
-$existingCategories = ['Workspace', 'Audio', 'Lighting', 'Accessories', 'Apparel', 'Home', 'Tech'];
-$productCategories = ['All'];
-
 if ($vendor) {
     $stmt = $pdo->prepare('SELECT * FROM products WHERE vendor_id = ? ORDER BY id DESC');
     $stmt->execute([$activeVendorId]);
@@ -871,7 +1097,6 @@ if ($vendor) {
 }
 
 // Build unified Managed Categories list (merging vendor_categories + products.category)
-$managedCategories = [];
 if ($vendor) {
     $vcRows = [];
     try {
@@ -916,6 +1141,7 @@ if ($vendor) {
         }
     }
 }
+}
 
 $flash     = $_SESSION['admin_flash'] ?? null;
 unset($_SESSION['admin_flash']);
@@ -927,7 +1153,7 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
 $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') ? 'https' : 'http';
 $host   = $_SERVER['HTTP_HOST'] ?? 'localhost';
 $baseDir = rtrim(dirname(dirname($_SERVER['SCRIPT_NAME'] ?? '/smartb/admin/index.php')), '/\\');
-$shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.php?store=' . urlencode($vendor['subdomain'] ?? '');
+$shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.php?store=' . urlencode($vendor['subdomain'] ?? '') . ($isAdminDemo ? '&preview=demo' : '');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -949,7 +1175,28 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
 </head>
 <body>
 
-    <?php if (!empty($_SESSION['superadmin_auth']) && !empty($_SESSION['superadmin_impersonating'])): ?>
+    <?php if ($isAdminDemo): ?>
+        <!-- Free Admin Dashboard Demo Preview Action Bar -->
+        <div class="py-2 px-3" style="background: linear-gradient(90deg, #07193A 0%, #003B95 100%); color: #fff;">
+            <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <span class="badge rounded-pill" style="background:#FF7A00;color:#fff;">Admin Demo Preview</span>
+                    <span>Exploring Store Studio for <strong><?= h($vendor['name']) ?></strong> — all tabs unlocked</span>
+                </div>
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <a href="../index.php?store=<?= urlencode($vendor['subdomain']) ?>&preview=demo" class="btn btn-sm btn-outline-light rounded-pill px-3">
+                        <i class="bi bi-shop-window me-1"></i>Store Preview
+                    </a>
+                    <a href="../demo-builder.php" class="btn btn-sm btn-outline-light rounded-pill px-3">
+                        <i class="bi bi-pencil me-1"></i>Edit Demo
+                    </a>
+                    <a href="../pricing.php?store=<?= urlencode($vendor['name']) ?>&slug=<?= urlencode($vendor['subdomain']) ?>" class="btn btn-sm rounded-pill px-3 fw-bold" style="background:#FF7A00;color:#fff;">
+                        Publish Store Live <i class="bi bi-arrow-right ms-1"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    <?php elseif (!empty($_SESSION['superadmin_auth']) && !empty($_SESSION['superadmin_impersonating'])): ?>
         <div class="py-2 px-3" style="background: linear-gradient(90deg, #003B95 0%, #07193A 100%); color: #fff;">
             <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2 small">
                 <div>
@@ -985,21 +1232,21 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
 
             <!-- Center Pill Switcher -->
             <div class="studio-switcher">
-                <a href="index.php?tab=store&vendor_id=<?= $activeVendorId ?>"
+                <a href="index.php?tab=store&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>"
                    class="studio-tab-btn <?= $tab === 'store' ? 'active' : '' ?>">
                     <i class="bi bi-shop-window"></i>Business Profile
                 </a>
-                <a href="index.php?tab=products&vendor_id=<?= $activeVendorId ?>"
+                <a href="index.php?tab=products&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>"
                    class="studio-tab-btn <?= $tab === 'products' ? 'active' : '' ?>">
                     <i class="bi bi-grid-fill"></i>Products
                     <span class="badge rounded-pill <?= $tab === 'products' ? 'bg-white text-dark' : 'bg-light text-dark' ?>"><?= count($products) ?></span>
                 </a>
-                <a href="index.php?tab=categories&vendor_id=<?= $activeVendorId ?>"
+                <a href="index.php?tab=categories&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>"
                    class="studio-tab-btn <?= $tab === 'categories' ? 'active' : '' ?>">
                     <i class="bi bi-folder-fill"></i>Categories
                     <span class="badge rounded-pill <?= $tab === 'categories' ? 'bg-white text-dark' : 'bg-light text-dark' ?>"><?= count($managedCategories) ?></span>
                 </a>
-                <a href="index.php?tab=orders&vendor_id=<?= $activeVendorId ?>"
+                <a href="index.php?tab=orders&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>"
                    class="studio-tab-btn <?= $tab === 'orders' ? 'active' : '' ?>">
                     <i class="bi bi-bag-check-fill"></i>Orders
                     <?php if ($pendingOrdersCount > 0): ?>
@@ -1008,18 +1255,22 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                         <span class="badge rounded-pill <?= $tab === 'orders' ? 'bg-white text-dark' : 'bg-light text-dark' ?>"><?= count($vendorOrders) ?></span>
                     <?php endif; ?>
                 </a>
+                <a href="index.php?tab=payments&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>"
+                   class="studio-tab-btn <?= $tab === 'payments' ? 'active' : '' ?>">
+                    <i class="bi bi-wallet2"></i>Payments
+                </a>
                 <?php if ($showAnalyticsTab): ?>
-                    <a href="index.php?tab=analytics&vendor_id=<?= $activeVendorId ?>"
+                    <a href="index.php?tab=analytics&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>"
                        class="studio-tab-btn <?= $tab === 'analytics' ? 'active' : '' ?>">
                         <i class="bi bi-graph-up-arrow"></i>Analytics
                     </a>
                 <?php endif; ?>
-                <a href="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?>"
+                <a href="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>"
                    class="studio-tab-btn <?= $tab === 'notifications' ? 'active' : '' ?>">
                     <i class="bi bi-bell-fill"></i>Alerts
                     <span class="badge rounded-pill <?= $tab === 'notifications' ? 'bg-white text-dark' : 'bg-light text-dark' ?>"><?= count($storeNotifications) ?></span>
                 </a>
-                <a href="index.php?tab=support&vendor_id=<?= $activeVendorId ?>"
+                <a href="index.php?tab=support&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>"
                    class="studio-tab-btn <?= $tab === 'support' ? 'active' : '' ?>">
                     <i class="bi bi-chat-dots-fill"></i>Support
                     <?php if ($unreadSupportCount > 0): ?>
@@ -1036,16 +1287,22 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                 <button type="button" class="studio-action-btn" data-bs-toggle="modal" data-bs-target="#storeQrModal" title="Share Store QR Code">
                     <i class="bi bi-qr-code"></i><span>Store QR</span>
                 </button>
-                <a href="../index.php?store=<?= urlencode($vendor['subdomain'] ?? '') ?>"
-                   target="_blank" class="studio-action-btn" title="Live Store">
-                    <i class="bi bi-box-arrow-up-right"></i><span>Live Store</span>
+                <a href="../index.php?store=<?= urlencode($vendor['subdomain'] ?? '') ?><?= $isAdminDemo ? '&preview=demo' : '' ?>"
+                   target="_blank" class="studio-action-btn" title="<?= $isAdminDemo ? 'Store Preview' : 'Live Store' ?>">
+                    <i class="bi bi-box-arrow-up-right"></i><span><?= $isAdminDemo ? 'Store Preview' : 'Live Store' ?></span>
                 </a>
                 <button type="button" class="studio-action-btn d-none d-md-inline-flex" data-pwa-install title="Install Seller App">
                     <i class="bi bi-download"></i><span>Install App</span>
                 </button>
-                <a href="../logout.php" class="studio-action-btn is-danger" title="Log out">
-                    <i class="bi bi-box-arrow-right"></i><span class="d-none d-lg-inline">Log out</span>
-                </a>
+                <?php if ($isAdminDemo): ?>
+                    <a href="../login.php" class="studio-action-btn is-danger" title="Exit Preview">
+                        <i class="bi bi-x-lg"></i><span class="d-none d-lg-inline">Exit</span>
+                    </a>
+                <?php else: ?>
+                    <a href="../logout.php" class="studio-action-btn is-danger" title="Log out">
+                        <i class="bi bi-box-arrow-right"></i><span class="d-none d-lg-inline">Log out</span>
+                    </a>
+                <?php endif; ?>
             </div>
         </div>
     </header>
@@ -1466,7 +1723,7 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                                         <i class="bi bi-pencil-square text-primary"></i> Edit
                                     </button>
                                     <?php if (strtolower($mc['name']) !== 'general'): ?>
-                                        <form method="POST" action="index.php?tab=categories&vendor_id=<?= $activeVendorId ?>" onsubmit="return confirm('Delete this category? Products in it will move to General.');">
+                                        <form method="POST" action="index.php?tab=categories&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>" onsubmit="return confirm('Delete this category? Products in it will move to General.');">
                                             <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
                                             <input type="hidden" name="action" value="delete_category">
                                             <input type="hidden" name="category_id" value="<?= (int)$mc['id'] ?>">
@@ -1492,7 +1749,7 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
                         <div class="modal-body">
-                            <form method="POST" action="index.php?tab=categories&vendor_id=<?= $activeVendorId ?>" enctype="multipart/form-data" id="categoryModalForm">
+                            <form method="POST" action="index.php?tab=categories&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>" enctype="multipart/form-data" id="categoryModalForm">
                                 <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
                                 <input type="hidden" name="action" value="save_category">
                                 <input type="hidden" name="category_id" id="catModalId" value="0">
@@ -1548,7 +1805,7 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                                 </button>
                             </div>
 
-                            <form method="POST" action="index.php?tab=categories&vendor_id=<?= $activeVendorId ?>" id="assignCatProductsForm">
+                            <form method="POST" action="index.php?tab=categories&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>" id="assignCatProductsForm">
                                 <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
                                 <input type="hidden" name="action" value="assign_category_products">
                                 <input type="hidden" name="category_name" id="assignCatNameInput" value="">
@@ -1873,7 +2130,7 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                             </div>
                         </div>
 
-                        <form method="POST" action="index.php?tab=orders&vendor_id=<?= $activeVendorId ?>" class="p-3 rounded-4 border" style="background:#F8FAFF;">
+                        <form method="POST" action="index.php?tab=orders&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>" class="p-3 rounded-4 border" style="background:#F8FAFF;">
                             <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
                             <input type="hidden" name="action" value="update_order_status">
                             <input type="hidden" name="order_id" id="odOrderId" value="">
@@ -2002,9 +2259,407 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                                     fd.append('csrf_token', csrfTok);
                                     fd.append('action', 'mark_order_opened');
                                     fd.append('order_id', String(ord.id));
-                                    fetch('index.php?tab=orders&vendor_id=<?= $activeVendorId ?>', { method: 'POST', body: fd }).catch(() => {});
+                                    fetch('index.php?tab=orders&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>', { method: 'POST', body: fd }).catch(() => {});
                                 }
                             });
+                        });
+                    });
+                </script>
+            <?php endif; ?>
+        <?php elseif ($tab === 'payments'):
+            $payCollectedTotal  = 0.0;
+            $payCollectedCount  = 0;
+            $payOnlineTotal     = 0.0;
+            $payOnlineCount     = 0;
+            $payPendingCodTotal = 0.0;
+            $payPendingCodCount = 0;
+            $payRefundedTotal   = 0.0;
+            $payRefundedCount   = 0;
+            $paymentRows        = [];
+
+            foreach ($vendorOrders as $ord) {
+                $amt         = (float)$ord['total_amount'];
+                $rawMethod   = strtolower(trim((string)($ord['payment_method'] ?: 'cod')));
+                $isCod       = ($rawMethod === 'cod' || str_contains($rawMethod, 'cash'));
+                $isCancelled = ($ord['status'] === 'cancelled');
+                $isDelivered = ($ord['status'] === 'delivered');
+
+                if ($isCancelled) {
+                    $payState = 'refunded';
+                    $payLabel = 'Refunded / Cancelled';
+                    $payBg    = '#FEF2F2';
+                    $payColor = '#DC2626';
+                    $payIcon  = 'bi-arrow-counterclockwise';
+                    $payRefundedTotal += $amt;
+                    $payRefundedCount++;
+                } elseif ($isCod && !$isDelivered) {
+                    $payState = 'pending_cod';
+                    $payLabel = 'Pending COD';
+                    $payBg    = '#FFF2E6';
+                    $payColor = '#D95800';
+                    $payIcon  = 'bi-hourglass-split';
+                    $payPendingCodTotal += $amt;
+                    $payPendingCodCount++;
+                } else {
+                    $payState = 'paid';
+                    $payLabel = $isCod ? 'Paid (COD)' : 'Paid';
+                    $payBg    = '#ECFDF5';
+                    $payColor = '#047857';
+                    $payIcon  = 'bi-check-circle-fill';
+                    $payCollectedTotal += $amt;
+                    $payCollectedCount++;
+                    if (!$isCod) {
+                        $payOnlineTotal += $amt;
+                        $payOnlineCount++;
+                    }
+                }
+
+                $methodLabel = strtoupper($rawMethod ?: 'COD');
+                $methodIcon  = 'bi-cash-coin';
+                if (str_contains($rawMethod, 'upi')) {
+                    $methodLabel = 'UPI';
+                    $methodIcon  = 'bi-phone-fill';
+                } elseif (str_contains($rawMethod, 'card')) {
+                    $methodLabel = 'Card';
+                    $methodIcon  = 'bi-credit-card-2-front-fill';
+                } elseif (str_contains($rawMethod, 'net')) {
+                    $methodLabel = 'NetBanking';
+                    $methodIcon  = 'bi-bank2';
+                } elseif ($isCod) {
+                    $methodLabel = 'COD';
+                    $methodIcon  = 'bi-cash-stack';
+                }
+
+                $payRef = 'PAY-' . preg_replace('/^SB-/i', '', (string)$ord['order_code']);
+                $stMeta = getOrderStatusMeta($ord['status']);
+
+                $paymentRows[] = [
+                    'id'              => (int)$ord['id'],
+                    'pay_ref'         => $payRef,
+                    'order_code'      => $ord['order_code'],
+                    'buyer_name'      => $ord['buyer_name'],
+                    'buyer_phone'     => $ord['buyer_phone'],
+                    'buyer_email'     => $ord['buyer_email'] ?? '',
+                    'method_label'    => $methodLabel,
+                    'method_icon'     => $methodIcon,
+                    'is_cod'          => $isCod,
+                    'pay_state'       => $payState,
+                    'pay_label'       => $payLabel,
+                    'pay_bg'          => $payBg,
+                    'pay_color'       => $payColor,
+                    'pay_icon'        => $payIcon,
+                    'order_status'    => $stMeta['label'],
+                    'order_bg'        => $stMeta['bg'],
+                    'order_color'     => $stMeta['color'],
+                    'amount'          => $amt,
+                    'amount_fmt'      => formatINR($amt),
+                    'created_at_fmt'  => !empty($ord['created_at']) ? date('d M Y, h:i A', strtotime($ord['created_at'])) : '',
+                    'items'           => array_map(fn($it) => [
+                        'name'    => $it['product_name'],
+                        'qty'     => (int)$it['quantity'],
+                        'options' => $it['selected_options'] ?? '',
+                        'total'   => formatINR((float)$it['unit_price'] * (int)$it['quantity']),
+                    ], $ord['items']),
+                ];
+            }
+        ?>
+            <!-- CUSTOMER PAYMENTS & TRANSACTIONS SECTION -->
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+                <div>
+                    <h1 class="h4 fw-bold mb-1">Customer Payments</h1>
+                    <p class="text-muted small mb-0">Track all completed user payments, prepaid UPI/Card transactions, pending COD collections, and receipts.</p>
+                </div>
+                <?php if (!empty($paymentRows)): ?>
+                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold" id="exportPaymentsCsvBtn">
+                        <i class="bi bi-download me-1"></i>Export CSV
+                    </button>
+                <?php endif; ?>
+            </div>
+
+            <!-- Payment KPI Summary Cards -->
+            <div class="row g-3 mb-4">
+                <div class="col-6 col-lg-3">
+                    <div class="studio-card p-3 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">Total Collected</span>
+                            <span class="badge rounded-pill" style="background:#ECFDF5;color:#047857;"><i class="bi bi-check-circle-fill"></i></span>
+                        </div>
+                        <div class="h4 fw-bold mb-0" style="color:#047857;"><?= formatINR($payCollectedTotal) ?></div>
+                        <div class="text-muted" style="font-size:0.74rem;"><?= $payCollectedCount ?> paid transaction<?= $payCollectedCount === 1 ? '' : 's' ?></div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="studio-card p-3 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">Online (UPI / Card)</span>
+                            <span class="badge rounded-pill" style="background:#EBF2FF;color:#003B95;"><i class="bi bi-credit-card-2-front-fill"></i></span>
+                        </div>
+                        <div class="h4 fw-bold mb-0" style="color:#003B95;"><?= formatINR($payOnlineTotal) ?></div>
+                        <div class="text-muted" style="font-size:0.74rem;"><?= $payOnlineCount ?> prepaid order<?= $payOnlineCount === 1 ? '' : 's' ?></div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="studio-card p-3 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">Pending COD</span>
+                            <span class="badge rounded-pill" style="background:#FFF2E6;color:#D95800;"><i class="bi bi-cash-stack"></i></span>
+                        </div>
+                        <div class="h4 fw-bold mb-0" style="color:#D95800;"><?= formatINR($payPendingCodTotal) ?></div>
+                        <div class="text-muted" style="font-size:0.74rem;"><?= $payPendingCodCount ?> awaiting delivery</div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="studio-card p-3 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">Cancelled / Refunded</span>
+                            <span class="badge rounded-pill" style="background:#FEF2F2;color:#DC2626;"><i class="bi bi-arrow-counterclockwise"></i></span>
+                        </div>
+                        <div class="h4 fw-bold mb-0 text-danger"><?= formatINR($payRefundedTotal) ?></div>
+                        <div class="text-muted" style="font-size:0.74rem;"><?= $payRefundedCount ?> cancelled order<?= $payRefundedCount === 1 ? '' : 's' ?></div>
+                    </div>
+                </div>
+            </div>
+
+            <?php if (empty($paymentRows)): ?>
+                <div class="studio-card p-5 text-center">
+                    <i class="bi bi-wallet2 display-4 text-muted"></i>
+                    <h2 class="h5 fw-bold mt-3">No customer payments recorded yet</h2>
+                    <p class="text-muted small mb-3">Once buyers place orders via UPI, Card, or Cash on Delivery on your storefront, every transaction and receipt will appear here.</p>
+                    <a href="../index.php?store=<?= urlencode($vendor['subdomain'] ?? '') ?><?= $isAdminDemo ? '&preview=demo' : '' ?>" target="_blank" class="btn btn-gv-primary rounded-pill px-4">
+                        <i class="bi bi-box-arrow-up-right me-1"></i>Open Storefront
+                    </a>
+                </div>
+            <?php else: ?>
+                <!-- Filter Chips & Search Bar -->
+                <div class="studio-card p-3 mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="d-flex flex-wrap gap-2" id="paymentFilterBar">
+                            <button type="button" class="btn btn-sm rounded-pill fw-semibold px-3 pay-filter-btn active" data-filter="all" style="background:#003B95;color:#fff;">
+                                All (<?= count($paymentRows) ?>)
+                            </button>
+                            <button type="button" class="btn btn-sm rounded-pill fw-semibold px-3 pay-filter-btn" data-filter="paid" style="background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">
+                                Paid (<?= $payCollectedCount ?>)
+                            </button>
+                            <button type="button" class="btn btn-sm rounded-pill fw-semibold px-3 pay-filter-btn" data-filter="online" style="background:#EBF2FF;color:#003B95;border:1px solid #BFD4FF;">
+                                Online (<?= $payOnlineCount ?>)
+                            </button>
+                            <button type="button" class="btn btn-sm rounded-pill fw-semibold px-3 pay-filter-btn" data-filter="pending_cod" style="background:#FFF2E6;color:#D95800;border:1px solid #FDBA74;">
+                                Pending COD (<?= $payPendingCodCount ?>)
+                            </button>
+                            <button type="button" class="btn btn-sm rounded-pill fw-semibold px-3 pay-filter-btn" data-filter="refunded" style="background:#FEF2F2;color:#DC2626;border:1px solid #FECACA;">
+                                Refunded / Cancelled (<?= $payRefundedCount ?>)
+                            </button>
+                        </div>
+                        <div style="min-width: 220px; flex: 1; max-width: 300px;">
+                            <input type="search" id="paymentSearchInput" class="form-control form-control-sm rounded-pill px-3" placeholder="Search PAY ref, order, buyer, UPI...">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Payments Table -->
+                <div class="studio-card overflow-hidden">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" id="paymentsTable">
+                            <thead style="background:#F8FAFC;font-size:0.74rem;text-transform:uppercase;letter-spacing:0.04em;color:#64748B;">
+                                <tr>
+                                    <th class="ps-3 py-3">Payment Ref / Order</th>
+                                    <th class="py-3">Customer</th>
+                                    <th class="py-3">Method</th>
+                                    <th class="py-3">Payment Status</th>
+                                    <th class="py-3">Order Status</th>
+                                    <th class="py-3 text-end">Amount</th>
+                                    <th class="pe-3 py-3 text-end">Receipt</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($paymentRows as $pr): ?>
+                                    <tr class="payment-row"
+                                        data-state="<?= h($pr['pay_state']) ?>"
+                                        data-online="<?= !$pr['is_cod'] && $pr['pay_state'] === 'paid' ? '1' : '0' ?>"
+                                        data-search="<?= h(strtolower($pr['pay_ref'] . ' ' . $pr['order_code'] . ' ' . $pr['buyer_name'] . ' ' . $pr['buyer_phone'] . ' ' . $pr['method_label'])) ?>"
+                                        data-payment='<?= h(json_encode($pr, JSON_UNESCAPED_SLASHES)) ?>'>
+                                        <td class="ps-3 py-3">
+                                            <div class="fw-bold font-monospace small" style="color:#003B95;"><?= h($pr['pay_ref']) ?></div>
+                                            <div class="text-muted" style="font-size:0.74rem;">
+                                                Order <span class="font-monospace fw-semibold"><?= h($pr['order_code']) ?></span> · <?= h($pr['created_at_fmt']) ?>
+                                            </div>
+                                        </td>
+                                        <td class="py-3">
+                                            <div class="fw-semibold small text-dark"><?= h($pr['buyer_name']) ?></div>
+                                            <div class="text-muted" style="font-size:0.74rem;"><?= h($pr['buyer_phone']) ?></div>
+                                        </td>
+                                        <td class="py-3">
+                                            <span class="badge rounded-pill bg-light text-dark border px-2 py-1" style="font-size:0.74rem;">
+                                                <i class="bi <?= h($pr['method_icon']) ?> me-1 text-primary"></i><?= h($pr['method_label']) ?>
+                                            </span>
+                                        </td>
+                                        <td class="py-3">
+                                            <span class="badge rounded-pill px-2 py-1" style="background:<?= h($pr['pay_bg']) ?>;color:<?= h($pr['pay_color']) ?>;font-size:0.74rem;">
+                                                <i class="bi <?= h($pr['pay_icon']) ?> me-1"></i><?= h($pr['pay_label']) ?>
+                                            </span>
+                                        </td>
+                                        <td class="py-3">
+                                            <span class="badge rounded-pill px-2 py-1" style="background:<?= h($pr['order_bg']) ?>;color:<?= h($pr['order_color']) ?>;font-size:0.72rem;">
+                                                <?= h($pr['order_status']) ?>
+                                            </span>
+                                        </td>
+                                        <td class="py-3 text-end fw-bold" style="color:#07193A;">
+                                            <?= h($pr['amount_fmt']) ?>
+                                        </td>
+                                        <td class="pe-3 py-3 text-end">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 view-receipt-btn" style="font-size:0.74rem;">
+                                                <i class="bi bi-receipt me-1"></i>View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div id="paymentsEmptyFilter" class="p-4 text-center text-muted small d-none">
+                        No payment transactions match the current filter or search query.
+                    </div>
+                </div>
+
+                <!-- Payment Receipt Modal -->
+                <div class="modal fade" id="paymentReceiptModal" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content rounded-4 border-0 shadow-lg">
+                            <div class="modal-header border-bottom">
+                                <div>
+                                    <h5 class="modal-title fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Payment Receipt</h5>
+                                    <div class="small text-muted font-monospace" id="rcptRefLine"></div>
+                                </div>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                            <div class="modal-body" id="rcptPrintableArea">
+                                <div class="d-flex justify-content-between align-items-center p-3 rounded-3 mb-3" style="background:#F8FAFC;border:1px solid #E2E8F0;">
+                                    <div>
+                                        <div class="text-muted" style="font-size:0.72rem;">AMOUNT</div>
+                                        <div class="h4 fw-bold mb-0" id="rcptAmount" style="color:#07193A;"></div>
+                                    </div>
+                                    <span id="rcptStatusBadge" class="badge rounded-pill px-3 py-2"></span>
+                                </div>
+
+                                <div class="row g-2 small mb-3">
+                                    <div class="col-6">
+                                        <div class="text-muted" style="font-size:0.72rem;">CUSTOMER</div>
+                                        <div class="fw-semibold" id="rcptBuyer"></div>
+                                        <div class="text-muted" id="rcptContact" style="font-size:0.76rem;"></div>
+                                    </div>
+                                    <div class="col-6">
+                                        <div class="text-muted" style="font-size:0.72rem;">PAYMENT METHOD</div>
+                                        <div class="fw-semibold" id="rcptMethod"></div>
+                                        <div class="text-muted" id="rcptDate" style="font-size:0.76rem;"></div>
+                                    </div>
+                                </div>
+
+                                <div class="border-top pt-3">
+                                    <div class="text-muted fw-bold mb-2" style="font-size:0.72rem;letter-spacing:0.04em;">ITEMS PAID FOR</div>
+                                    <div id="rcptItemsList" class="d-flex flex-column gap-2"></div>
+                                </div>
+                            </div>
+                            <div class="modal-footer border-top">
+                                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Close</button>
+                                <button type="button" class="btn btn-sm btn-gv-primary rounded-pill px-3" id="printReceiptBtn">
+                                    <i class="bi bi-printer me-1"></i>Print Receipt
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <script>
+                    document.addEventListener('DOMContentLoaded', () => {
+                        const rows = Array.from(document.querySelectorAll('.payment-row'));
+                        const filterBtns = document.querySelectorAll('.pay-filter-btn');
+                        const searchInput = document.getElementById('paymentSearchInput');
+                        const emptyEl = document.getElementById('paymentsEmptyFilter');
+                        let activeFilter = 'all';
+                        let searchQ = '';
+
+                        function applyPaymentFilters() {
+                            let visible = 0;
+                            rows.forEach((tr) => {
+                                const st = tr.dataset.state || '';
+                                const isOnline = tr.dataset.online === '1';
+                                const matchFilter = activeFilter === 'all'
+                                    || (activeFilter === 'online' ? isOnline : st === activeFilter);
+                                const matchSearch = !searchQ || (tr.dataset.search || '').includes(searchQ);
+                                const show = matchFilter && matchSearch;
+                                tr.classList.toggle('d-none', !show);
+                                if (show) visible++;
+                            });
+                            emptyEl?.classList.toggle('d-none', visible > 0);
+                        }
+
+                        filterBtns.forEach((btn) => {
+                            btn.addEventListener('click', () => {
+                                filterBtns.forEach((b) => {
+                                    b.classList.remove('active');
+                                    b.style.boxShadow = '';
+                                });
+                                btn.classList.add('active');
+                                btn.style.boxShadow = '0 0 0 2px #003B95';
+                                activeFilter = btn.dataset.filter || 'all';
+                                applyPaymentFilters();
+                            });
+                        });
+
+                        searchInput?.addEventListener('input', (e) => {
+                            searchQ = e.target.value.trim().toLowerCase();
+                            applyPaymentFilters();
+                        });
+
+                        // Receipt Modal
+                        const rcptModalEl = document.getElementById('paymentReceiptModal');
+                        const rcptModal = rcptModalEl ? new bootstrap.Modal(rcptModalEl) : null;
+                        document.querySelectorAll('.view-receipt-btn').forEach((btn) => {
+                            btn.addEventListener('click', () => {
+                                const tr = btn.closest('.payment-row');
+                                if (!tr) return;
+                                const p = JSON.parse(tr.dataset.payment || '{}');
+                                document.getElementById('rcptRefLine').textContent = `${p.pay_ref} · Order ${p.order_code}`;
+                                document.getElementById('rcptAmount').textContent = p.amount_fmt || '';
+                                const stBadge = document.getElementById('rcptStatusBadge');
+                                stBadge.textContent = p.pay_label || '';
+                                stBadge.style.background = p.pay_bg || '#EEF4FF';
+                                stBadge.style.color = p.pay_color || '#003B95';
+                                document.getElementById('rcptBuyer').textContent = p.buyer_name || '';
+                                document.getElementById('rcptContact').textContent = [p.buyer_phone, p.buyer_email].filter(Boolean).join(' · ');
+                                document.getElementById('rcptMethod').textContent = p.method_label || '';
+                                document.getElementById('rcptDate').textContent = p.created_at_fmt || '';
+                                const itemsEl = document.getElementById('rcptItemsList');
+                                itemsEl.innerHTML = '';
+                                (p.items || []).forEach((it) => {
+                                    const line = document.createElement('div');
+                                    line.className = 'd-flex justify-content-between align-items-center small py-1 border-bottom';
+                                    line.innerHTML = `<span><strong>${it.qty}×</strong> ${String(it.name).replace(/</g, '&lt;')}${it.options ? ` <span class="text-muted">(${String(it.options).replace(/</g, '&lt;')})</span>` : ''}</span><span class="fw-semibold">${it.total}</span>`;
+                                    itemsEl.appendChild(line);
+                                });
+                                rcptModal?.show();
+                            });
+                        });
+
+                        document.getElementById('printReceiptBtn')?.addEventListener('click', () => window.print());
+
+                        // CSV Export
+                        document.getElementById('exportPaymentsCsvBtn')?.addEventListener('click', () => {
+                            const header = ['Payment Ref', 'Order Code', 'Date', 'Customer', 'Phone', 'Method', 'Payment Status', 'Order Status', 'Amount (INR)'];
+                            const csvLines = [header.join(',')];
+                            rows.forEach((tr) => {
+                                if (tr.classList.contains('d-none')) return;
+                                const p = JSON.parse(tr.dataset.payment || '{}');
+                                const cols = [p.pay_ref, p.order_code, p.created_at_fmt, p.buyer_name, p.buyer_phone, p.method_label, p.pay_label, p.order_status, p.amount]
+                                    .map((v) => '"' + String(v ?? '').replace(/"/g, '""') + '"');
+                                csvLines.push(cols.join(','));
+                            });
+                            const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                            const a = document.createElement('a');
+                            a.href = URL.createObjectURL(blob);
+                            a.download = 'payments-<?= h($vendor['subdomain'] ?? 'store') ?>.csv';
+                            a.click();
+                            URL.revokeObjectURL(a.href);
                         });
                     });
                 </script>
@@ -2024,7 +2679,7 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                         <a href="../pricing.php" target="_blank" class="btn btn-gv-primary px-4">
                             <i class="bi bi-arrow-up-right-circle me-1"></i>View Upgrade Plans
                         </a>
-                        <a href="index.php?tab=products&vendor_id=<?= $activeVendorId ?>" class="btn btn-gv-soft px-4">
+                        <a href="index.php?tab=products&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>" class="btn btn-gv-soft px-4">
                             Back to Products
                         </a>
                     </div>
@@ -2172,7 +2827,7 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                 <div class="col-12 col-lg-5">
                     <div class="studio-card p-4">
                         <h2 class="h6 fw-bold mb-3"><i class="bi bi-send-fill text-primary me-2"></i>Send Push Notification</h2>
-                        <form method="POST" action="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?>">
+                        <form method="POST" action="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>">
                             <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
                             <input type="hidden" name="action" value="send_custom_notification">
 
@@ -2243,7 +2898,7 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                                                     data-notif='<?= h(json_encode($nPayload, JSON_UNESCAPED_SLASHES)) ?>'>
                                                 <i class="bi bi-pencil-square me-1"></i>Modify
                                             </button>
-                                            <form method="POST" action="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?>" onsubmit="return confirm('Delete this notification?');">
+                                            <form method="POST" action="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>" onsubmit="return confirm('Delete this notification?');">
                                                 <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
                                                 <input type="hidden" name="action" value="delete_notification">
                                                 <input type="hidden" name="notif_id" value="<?= (int)$sn['id'] ?>">
@@ -2269,7 +2924,7 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
                         <div class="modal-body">
-                            <form method="POST" action="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?>">
+                            <form method="POST" action="index.php?tab=notifications&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>">
                                 <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
                                 <input type="hidden" name="action" value="edit_notification">
                                 <input type="hidden" name="notif_id" id="editNotifId" value="">
@@ -2352,7 +3007,7 @@ $shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.
                     <?php endif; ?>
                 </div>
 
-                <form method="POST" action="index.php?tab=support&vendor_id=<?= $activeVendorId ?>" class="p-3 border-top bg-white d-flex gap-2 align-items-center">
+                <form method="POST" action="index.php?tab=support&vendor_id=<?= $activeVendorId ?><?= $adminDemoParam ?>" class="p-3 border-top bg-white d-flex gap-2 align-items-center">
                     <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
                     <input type="hidden" name="action" value="send_support_message">
                     <input type="text" name="message" class="form-control rounded-pill px-3" required
