@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS `vendors` (
     `logo_initials` VARCHAR(4) NOT NULL DEFAULT 'SB',
     `theme_primary` VARCHAR(7) NOT NULL DEFAULT '#003B95',
     `theme_accent` VARCHAR(7) NOT NULL DEFAULT '#FF7A00',
+    `layout_order` VARCHAR(255) NOT NULL DEFAULT 'products,offers_banner,highlights,policies,reviews',
     `verified` TINYINT(1) NOT NULL DEFAULT 1,
     `plan_tier` ENUM('starter','growth','pro') NOT NULL DEFAULT 'starter',
     `billing_cycle` ENUM('monthly','yearly') NOT NULL DEFAULT 'monthly',
@@ -63,6 +64,7 @@ CREATE TABLE IF NOT EXISTS `products` (
     `badge_type` ENUM('dark','accent','sale') NULL,
     `image_path` VARCHAR(255) NOT NULL DEFAULT '',
     `description` TEXT NULL,
+    `options_json` TEXT NULL,
     `is_active` TINYINT(1) NOT NULL DEFAULT 1,
     `is_featured` TINYINT(1) NOT NULL DEFAULT 0,
     `is_new_arrival` TINYINT(1) NOT NULL DEFAULT 0,
@@ -177,6 +179,7 @@ CREATE TABLE IF NOT EXISTS `orders` (
     `payment_method` VARCHAR(32) NOT NULL DEFAULT 'cod',
     `total_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     `status` ENUM('placed','confirmed','packed','shipped','out_for_delivery','delivered','cancelled') NOT NULL DEFAULT 'placed',
+    `is_opened` TINYINT(1) NOT NULL DEFAULT 0,
     `courier_name` VARCHAR(80) NOT NULL DEFAULT '',
     `tracking_number` VARCHAR(80) NOT NULL DEFAULT '',
     `tracking_note` VARCHAR(255) NOT NULL DEFAULT '',
@@ -195,6 +198,7 @@ CREATE TABLE IF NOT EXISTS `order_items` (
     `order_id` INT UNSIGNED NOT NULL,
     `product_id` INT UNSIGNED NULL,
     `product_name` VARCHAR(180) NOT NULL,
+    `selected_options` VARCHAR(255) NOT NULL DEFAULT '',
     `unit_price` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     `quantity` INT UNSIGNED NOT NULL DEFAULT 1,
     `image_path` VARCHAR(255) NOT NULL DEFAULT '',
@@ -227,4 +231,17 @@ CREATE TABLE IF NOT EXISTS `notification_subscribers` (
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY `uq_ns_vendor_token` (`vendor_id`, `subscriber_token`),
     CONSTRAINT `fk_ns_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `vendor_categories` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `vendor_id` INT UNSIGNED NOT NULL,
+    `name` VARCHAR(100) NOT NULL,
+    `image_path` VARCHAR(255) NULL,
+    `description` VARCHAR(255) NOT NULL DEFAULT '',
+    `sort_order` INT NOT NULL DEFAULT 0,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `uq_vc_vendor_name` (`vendor_id`, `name`),
+    CONSTRAINT `fk_vc_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

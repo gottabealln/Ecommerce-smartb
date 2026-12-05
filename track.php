@@ -180,6 +180,9 @@ $backLabel = $storeSlug !== '' ? 'Back to Store' : 'Smartb Home';
                             <div class="d-flex justify-content-between align-items-center gap-2 py-2 border-bottom small">
                                 <div>
                                     <div class="fw-semibold"><?= h($it['product_name']) ?></div>
+                                    <?php if (!empty($it['selected_options'])): ?>
+                                        <div class="text-primary" style="font-size:0.74rem;"><?= h($it['selected_options']) ?></div>
+                                    <?php endif; ?>
                                     <div class="text-muted">Qty: <?= (int)$it['quantity'] ?></div>
                                 </div>
                                 <div class="fw-bold"><?= formatINR((float)$it['unit_price'] * (int)$it['quantity']) ?></div>

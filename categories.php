@@ -23,32 +23,63 @@ $pStmt = $pdo->prepare('SELECT * FROM products WHERE vendor_id = ? AND is_active
 $pStmt->execute([(int)$vendor['id']]);
 $products = $pStmt->fetchAll();
 
-// Group products by category with rich summary stats
+// Load seller-customized category metadata (custom title, cover photo, description)
+$customCats = [];
+try {
+    $vcStmt = $pdo->prepare('SELECT * FROM vendor_categories WHERE vendor_id = ? ORDER BY sort_order ASC, id ASC');
+    $vcStmt->execute([(int)$vendor['id']]);
+    foreach ($vcStmt->fetchAll() as $vc) {
+        $customCats[strtolower(trim((string)$vc['name']))] = $vc;
+    }
+} catch (Throwable $e) {
+    // Table unavailable fallback
+}
+
+// Group products by category with rich summary stats + custom cover photo & description
 $categoryMap = [];
 foreach ($products as $p) {
     $cat = trim((string)$p['category']) ?: 'General';
-    if (!isset($categoryMap[$cat])) {
-        $categoryMap[$cat] = [
-            'name'      => $cat,
-            'count'     => 0,
-            'min_price' => (float)$p['price'],
-            'max_disc'  => 0,
-            'image'     => assetUrl($p['image_path']) ?: 'https://placehold.co/600x450/F5F4FF/5B63FF?text=' . urlencode($cat),
-            'samples'   => [],
+    $catKey = strtolower($cat);
+    $custom = $customCats[$catKey] ?? null;
+    if (!isset($categoryMap[$catKey])) {
+        $customImg = ($custom && !empty($custom['image_path'])) ? assetUrl($custom['image_path']) : null;
+        $categoryMap[$catKey] = [
+            'name'        => ($custom && !empty($custom['name'])) ? $custom['name'] : $cat,
+            'count'       => 0,
+            'min_price'   => (float)$p['price'],
+            'max_disc'    => 0,
+            'image'       => $customImg ?: (assetUrl($p['image_path']) ?: 'https://placehold.co/600x450/F5F4FF/5B63FF?text=' . urlencode($cat)),
+            'description' => ($custom && !empty($custom['description'])) ? $custom['description'] : '',
+            'samples'     => [],
         ];
     }
-    $categoryMap[$cat]['count']++;
-    if ((float)$p['price'] < $categoryMap[$cat]['min_price']) {
-        $categoryMap[$cat]['min_price'] = (float)$p['price'];
+    $categoryMap[$catKey]['count']++;
+    if ((float)$p['price'] < $categoryMap[$catKey]['min_price']) {
+        $categoryMap[$catKey]['min_price'] = (float)$p['price'];
     }
     if ($p['original_price'] !== null && (float)$p['original_price'] > (float)$p['price']) {
         $pct = (int)round((((float)$p['original_price'] - (float)$p['price']) / (float)$p['original_price']) * 100);
-        if ($pct > $categoryMap[$cat]['max_disc']) {
-            $categoryMap[$cat]['max_disc'] = $pct;
+        if ($pct > $categoryMap[$catKey]['max_disc']) {
+            $categoryMap[$catKey]['max_disc'] = $pct;
         }
     }
-    if (count($categoryMap[$cat]['samples']) < 3) {
-        $categoryMap[$cat]['samples'][] = $p['name'];
+    if (count($categoryMap[$catKey]['samples']) < 3) {
+        $categoryMap[$catKey]['samples'][] = $p['name'];
+    }
+}
+
+// Also include seller-created categories that don't have products yet
+foreach ($customCats as $cKey => $vc) {
+    if (!isset($categoryMap[$cKey])) {
+        $categoryMap[$cKey] = [
+            'name'        => $vc['name'],
+            'count'       => 0,
+            'min_price'   => 0.0,
+            'max_disc'    => 0,
+            'image'       => (!empty($vc['image_path']) ? assetUrl($vc['image_path']) : null) ?: 'https://placehold.co/600x450/F5F4FF/5B63FF?text=' . urlencode($vc['name']),
+            'description' => $vc['description'] ?? '',
+            'samples'     => [],
+        ];
     }
 }
 
@@ -172,10 +203,18 @@ $storeQ  = urlencode($vendor['subdomain']);
                             <div class="p-3 p-md-4 d-flex flex-column flex-grow-1">
                                 <div class="d-flex justify-content-between align-items-center mb-2">
                                     <h2 class="h5 fw-bold mb-0"><?= h($cat['name']) ?></h2>
-                                    <span class="small fw-bold text-gv-blue">From <?= formatINR($cat['min_price']) ?></span>
+                                    <?php if ($cat['min_price'] > 0): ?>
+                                        <span class="small fw-bold text-gv-blue">From <?= formatINR($cat['min_price']) ?></span>
+                                    <?php endif; ?>
                                 </div>
                                 <p class="small text-gv-muted mb-3">
-                                    Includes <?= h(implode(', ', $cat['samples'])) ?>
+                                    <?php if (!empty($cat['description'])): ?>
+                                        <?= h($cat['description']) ?>
+                                    <?php elseif (!empty($cat['samples'])): ?>
+                                        Includes <?= h(implode(', ', $cat['samples'])) ?>
+                                    <?php else: ?>
+                                        New collection — products coming soon.
+                                    <?php endif; ?>
                                 </p>
                                 <div class="mt-auto d-flex align-items-center justify-content-between pt-2 border-top small fw-bold text-gv-blue">
                                     <span>Browse <?= h($cat['name']) ?></span>

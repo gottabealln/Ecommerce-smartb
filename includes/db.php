@@ -73,6 +73,7 @@ function initSQLiteIfNeeded(PDO $pdo): void {
             logo_initials TEXT NOT NULL DEFAULT 'SB',
             theme_primary TEXT NOT NULL DEFAULT '#003B95',
             theme_accent TEXT NOT NULL DEFAULT '#FF7A00',
+            layout_order TEXT NOT NULL DEFAULT 'products,offers_banner,highlights,policies,reviews',
             verified INTEGER NOT NULL DEFAULT 1,
             plan_tier TEXT NOT NULL DEFAULT 'starter',
             billing_cycle TEXT NOT NULL DEFAULT 'monthly',
@@ -120,6 +121,7 @@ function initSQLiteIfNeeded(PDO $pdo): void {
             badge_type TEXT,
             image_path TEXT NOT NULL DEFAULT '',
             description TEXT,
+            options_json TEXT,
             is_active INTEGER NOT NULL DEFAULT 1,
             is_featured INTEGER NOT NULL DEFAULT 0,
             is_new_arrival INTEGER NOT NULL DEFAULT 0,
@@ -232,6 +234,7 @@ function initSQLiteIfNeeded(PDO $pdo): void {
             payment_method TEXT NOT NULL DEFAULT 'cod',
             total_amount REAL NOT NULL DEFAULT 0,
             status TEXT NOT NULL DEFAULT 'placed',
+            is_opened INTEGER NOT NULL DEFAULT 0,
             courier_name TEXT NOT NULL DEFAULT '',
             tracking_number TEXT NOT NULL DEFAULT '',
             tracking_note TEXT NOT NULL DEFAULT '',
@@ -248,6 +251,7 @@ function initSQLiteIfNeeded(PDO $pdo): void {
             order_id INTEGER NOT NULL,
             product_id INTEGER,
             product_name TEXT NOT NULL,
+            selected_options TEXT NOT NULL DEFAULT '',
             unit_price REAL NOT NULL DEFAULT 0,
             quantity INTEGER NOT NULL DEFAULT 1,
             image_path TEXT NOT NULL DEFAULT '',
@@ -277,6 +281,19 @@ function initSQLiteIfNeeded(PDO $pdo): void {
             push_auth TEXT NOT NULL DEFAULT '',
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             UNIQUE (vendor_id, subscriber_token),
+            FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS vendor_categories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            vendor_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            image_path TEXT,
+            description TEXT NOT NULL DEFAULT '',
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (vendor_id, name),
             FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
         );
     ");

@@ -382,9 +382,19 @@ $productsJson = array_map(static function (array $p): array {
     </section>
     <?php endif; ?>
 
-    <!-- PRODUCTS SECTION -->
+    <!-- PRODUCTS & DYNAMIC DRAG-ORDERED SECTIONS -->
+    <?php
+    $allowedSections = ['products', 'offers_banner', 'highlights', 'policies', 'reviews'];
+    $rawLayout = array_filter(array_map('trim', explode(',', (string)($vendor['layout_order'] ?? 'products,offers_banner,highlights,policies,reviews'))));
+    $renderOrder = array_values(array_unique(array_intersect($rawLayout, $allowedSections)));
+    foreach ($allowedSections as $secKey) {
+        if (!in_array($secKey, $renderOrder, true)) $renderOrder[] = $secKey;
+    }
+    $orderMap = array_flip($renderOrder);
+    ?>
     <main id="products" class="py-3 py-md-4">
-        <div class="container">
+        <div class="container d-flex flex-column gap-4">
+            <section id="products-section" style="order: <?= (int)$orderMap['products'] ?>;">
             <!-- Section Header -->
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 mb-md-4">
                 <div>
@@ -498,6 +508,38 @@ $productsJson = array_map(static function (array $p): array {
                 <p class="mt-2 mb-0 fw-semibold">No products match your search</p>
                 <small class="text-gv-muted">Try another category or clear your search term.</small>
             </div>
+            </section>
+
+            <!-- DRAGGABLE SALES & OFFERS PROMO BANNER -->
+            <section id="offers-banner-section" style="order: <?= (int)$orderMap['offers_banner'] ?>;">
+                <div class="sales-spotlight-box p-4 d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+                    <div>
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                            <span class="badge rounded-pill px-3 py-1 fw-bold" style="background:var(--gv-accent);color:#fff;font-size:0.74rem;">
+                                <i class="bi bi-fire me-1"></i><?= $saleCount > 0 ? $saleCount . ' Deals Live' : 'Storefront Open' ?>
+                            </span>
+                            <span class="small fw-semibold" style="color:var(--gv-blue);">
+                                <i class="bi bi-truck me-1"></i><?= h($vendor['shipping_note']) ?>
+                            </span>
+                        </div>
+                        <h3 class="h4 fw-bold mb-1" style="color: var(--gv-indigo);">
+                            <?php if ($maxDiscountPct > 0): ?>
+                                Save up to <span style="color:var(--gv-accent);"><?= $maxDiscountPct ?>% OFF</span> on featured items
+                            <?php else: ?>
+                                Shop New <span style="color:var(--gv-accent);">Arrivals</span> from <?= h($vendor['name']) ?>
+                            <?php endif; ?>
+                        </h3>
+                        <p class="small text-gv-muted mb-0">
+                            Direct pricing from <?= h($vendor['name']) ?>. Fast checkout &amp; verified stock.
+                        </p>
+                    </div>
+                    <div class="flex-shrink-0">
+                        <a href="products.php?store=<?= urlencode($vendor['subdomain']) ?>" class="btn btn-gv-primary px-4">
+                            <i class="bi bi-bag-check-fill me-1"></i>Shop Best Sellers <i class="bi bi-arrow-right ms-1"></i>
+                        </a>
+                    </div>
+                </div>
+            </section>
 
             <?php
             $featuredProducts   = array_values(array_filter($products, fn($p) => !empty($p['is_featured'])));
@@ -506,7 +548,7 @@ $productsJson = array_map(static function (array $p): array {
                 $defaultTab = !empty($featuredProducts) ? 'featured' : 'new';
             ?>
             <!-- FEATURED ITEMS & NEW ARRIVALS TABBED SHOWCASE -->
-            <section id="showcase" class="mt-5">
+            <section id="showcase" style="order: <?= (int)$orderMap['highlights'] ?>;">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
                         <h2 class="h4 fw-bold mb-0">
@@ -648,39 +690,8 @@ $productsJson = array_map(static function (array $p): array {
             </section>
             <?php endif; ?>
 
-            <!-- Relocated Sales & Deals Promo Banner (Below Products Grid) -->
-            <section class="mt-5">
-                <div class="sales-spotlight-box p-4 d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
-                    <div>
-                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                            <span class="badge rounded-pill px-3 py-1 fw-bold" style="background:var(--gv-accent);color:#fff;font-size:0.74rem;">
-                                <i class="bi bi-fire me-1"></i><?= $saleCount > 0 ? $saleCount . ' Deals Live' : 'Storefront Open' ?>
-                            </span>
-                            <span class="small fw-semibold" style="color:var(--gv-blue);">
-                                <i class="bi bi-truck me-1"></i><?= h($vendor['shipping_note']) ?>
-                            </span>
-                        </div>
-                        <h3 class="h4 fw-bold mb-1" style="color: var(--gv-indigo);">
-                            <?php if ($maxDiscountPct > 0): ?>
-                                Save up to <span style="color:var(--gv-accent);"><?= $maxDiscountPct ?>% OFF</span> on featured items
-                            <?php else: ?>
-                                Shop New <span style="color:var(--gv-accent);">Arrivals</span> from <?= h($vendor['name']) ?>
-                            <?php endif; ?>
-                        </h3>
-                        <p class="small text-gv-muted mb-0">
-                            Direct pricing from <?= h($vendor['name']) ?>. Fast checkout &amp; verified stock.
-                        </p>
-                    </div>
-                    <div class="flex-shrink-0">
-                        <a href="#products" class="btn btn-gv-primary px-4">
-                            <i class="bi bi-bag-check-fill me-1"></i>Shop Best Sellers <i class="bi bi-arrow-right ms-1"></i>
-                        </a>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Store Trust & Policies (Moved Down Below Products) -->
-            <section id="policies" class="mt-5 pt-3">
+            <!-- Store Trust & Policies -->
+            <section id="policies" style="order: <?= (int)$orderMap['policies'] ?>;">
                 <div class="row g-4 align-items-stretch">
                     <div class="col-lg-5">
                         <div class="seller-highlight-panel h-100 d-flex flex-column justify-content-between">
@@ -754,7 +765,7 @@ $productsJson = array_map(static function (array $p): array {
                 </div>
             </section>
             <!-- SELLER / STORE REVIEWS SECTION -->
-            <section id="seller-reviews" class="mt-4 pt-2">
+            <section id="seller-reviews" style="order: <?= (int)$orderMap['reviews'] ?>;">
                 <?php if ($storeFlash): ?>
                     <div class="alert alert-<?= h($storeFlash['type']) ?> alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4" role="alert">
                         <i class="bi <?= $storeFlash['type'] === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' ?> me-2"></i>

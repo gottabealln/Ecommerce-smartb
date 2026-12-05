@@ -26,7 +26,7 @@ if (!$vendor) {
 }
 
 $tab = $_GET['tab'] ?? 'store';
-if (!in_array($tab, ['store', 'products', 'orders', 'analytics', 'notifications', 'support'], true)) {
+if (!in_array($tab, ['store', 'products', 'categories', 'orders', 'analytics', 'notifications', 'support'], true)) {
     $tab = 'store';
 }
 
@@ -73,6 +73,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
         $instagram     = trim($_POST['instagram'] ?? '');
         $themePrimary  = sanitizeHexColor($_POST['theme_primary'] ?? $vendor['theme_primary'] ?? '#003B95', '#003B95');
         $themeAccent   = sanitizeHexColor($_POST['theme_accent'] ?? $vendor['theme_accent'] ?? '#FF7A00', '#FF7A00');
+
+        $allowedBlocks = ['products', 'offers_banner', 'highlights', 'policies', 'reviews'];
+        $rawOrder      = array_filter(array_map('trim', explode(',', (string)($_POST['layout_order'] ?? ''))));
+        $cleanOrder    = array_values(array_unique(array_intersect($rawOrder, $allowedBlocks)));
+        foreach ($allowedBlocks as $blk) {
+            if (!in_array($blk, $cleanOrder, true)) {
+                $cleanOrder[] = $blk;
+            }
+        }
+        $layoutOrder = implode(',', $cleanOrder);
 
         if ($name === '' || $subdomain === '') {
             setFlash('danger', 'Business name and subdomain are required.');
@@ -126,6 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                     logo_initials = :logo_initials,
                     theme_primary = :theme_primary,
                     theme_accent = :theme_accent,
+                    layout_order = :layout_order,
                     location = :location,
                     address = :address,
                     response_time = :response_time,
@@ -149,6 +160,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                 ':logo_initials'  => makeInitials($name),
                 ':theme_primary'  => $themePrimary,
                 ':theme_accent'   => $themeAccent,
+                ':layout_order'   => $layoutOrder,
                 ':location'       => $location,
                 ':address'        => $address,
                 ':response_time'  => $responseTime,
@@ -206,6 +218,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
         $description   = trim($_POST['description'] ?? '');
         $imageUrlInput = trim($_POST['image_url'] ?? '');
 
+        // Parse flexible Product Options / Variants (Size, Color, Weight, Material, Storage, etc.)
+        $parsedOptions = [];
+        $optNames  = $_POST['option_names'] ?? [];
+        $optValues = $_POST['option_values'] ?? [];
+        if (is_array($optNames) && is_array($optValues)) {
+            foreach ($optNames as $idx => $rawOptName) {
+                $oName = trim((string)$rawOptName);
+                $oValsRaw = trim((string)($optValues[$idx] ?? ''));
+                if ($oName === '' || $oValsRaw === '') {
+                    continue;
+                }
+                $vals = array_values(array_filter(array_map('trim', explode(',', $oValsRaw)), fn($v) => $v !== ''));
+                if (!empty($vals)) {
+                    $parsedOptions[] = ['name' => $oName, 'values' => $vals];
+                }
+            }
+        }
+        $optionsJson = !empty($parsedOptions) ? json_encode($parsedOptions, JSON_UNESCAPED_SLASHES) : null;
+
         if (!in_array($badgeType, ['dark', 'accent', 'sale', null], true)) {
             $badgeType = 'accent';
         }
@@ -255,6 +286,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                     badge_type = :badge_type,
                     image_path = :image_path,
                     description = :description,
+                    options_json = :options_json,
                     is_featured = :is_featured,
                     is_new_arrival = :is_new_arrival
                 WHERE id = :id AND vendor_id = :vendor_id
@@ -269,6 +301,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                 ':badge_type'     => $badgeType,
                 ':image_path'     => $imagePath,
                 ':description'    => $description,
+                ':options_json'   => $optionsJson,
                 ':is_featured'    => !empty($_POST['is_featured']) ? 1 : 0,
                 ':is_new_arrival' => !empty($_POST['is_new_arrival']) ? 1 : 0,
                 ':id'             => $productId,
@@ -294,10 +327,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
             $stmt = $pdo->prepare('
                 INSERT INTO products (
                     vendor_id, name, category, price, original_price, stock,
-                    badge, badge_type, image_path, description, is_active, is_featured, is_new_arrival
+                    badge, badge_type, image_path, description, options_json, is_active, is_featured, is_new_arrival
                 ) VALUES (
                     :vendor_id, :name, :category, :price, :original_price, :stock,
-                    :badge, :badge_type, :image_path, :description, 1, :is_featured, :is_new_arrival
+                    :badge, :badge_type, :image_path, :description, :options_json, 1, :is_featured, :is_new_arrival
                 )
             ');
             $stmt->execute([
@@ -311,6 +344,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                 ':badge_type'     => $badgeType,
                 ':image_path'     => $imagePath,
                 ':description'    => $description,
+                ':options_json'   => $optionsJson,
                 ':is_featured'    => !empty($_POST['is_featured']) ? 1 : 0,
                 ':is_new_arrival' => !empty($_POST['is_new_arrival']) ? 1 : 0,
             ]);
@@ -318,10 +352,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
             setFlash('success', 'Added "' . $name . '" to your live store!');
         }
 
-        // Handle extra gallery images (multiple) & optional product video
+        // Handle multiple gallery images (files + URLs), multiple videos (files + URLs), & media deletions
         if (!empty($savedProductId)) {
+            if (!empty($_POST['delete_media_ids']) && is_array($_POST['delete_media_ids'])) {
+                $mSel = $pdo->prepare('SELECT id, media_path FROM product_media WHERE id = ? AND product_id = ? LIMIT 1');
+                $mDel = $pdo->prepare('DELETE FROM product_media WHERE id = ? AND product_id = ?');
+                foreach ($_POST['delete_media_ids'] as $delMid) {
+                    $mid = (int)$delMid;
+                    if ($mid <= 0) continue;
+                    $mSel->execute([$mid, $savedProductId]);
+                    $mRow = $mSel->fetch();
+                    if ($mRow) {
+                        deleteLocalUpload($mRow['media_path']);
+                        $mDel->execute([$mid, $savedProductId]);
+                    }
+                }
+            }
+
             $mediaIns = $pdo->prepare('INSERT INTO product_media (product_id, media_type, media_path, sort_order) VALUES (?, ?, ?, ?)');
 
+            // Multiple uploaded gallery photos
             if (!empty($_FILES['gallery_files']['name'][0])) {
                 $gErrors = [];
                 $galleryPaths = handleMultiImageUploads($_FILES['gallery_files'], 'products', $gErrors);
@@ -330,15 +380,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
                 }
             }
 
-            $videoUrlInput = trim($_POST['video_url'] ?? '');
-            if (!empty($_FILES['video_file']['name'])) {
-                $vErr = null;
-                $vPath = handleVideoUpload($_FILES['video_file'], 'videos', $vErr);
-                if ($vPath) {
-                    $mediaIns->execute([$savedProductId, 'video', $vPath, 99]);
+            // Multiple external gallery photo URLs
+            if (!empty($_POST['gallery_urls']) && is_array($_POST['gallery_urls'])) {
+                foreach ($_POST['gallery_urls'] as $idx => $gUrl) {
+                    $u = trim((string)$gUrl);
+                    if ($u !== '') {
+                        $mediaIns->execute([$savedProductId, 'image', $u, 20 + $idx]);
+                    }
                 }
-            } elseif ($videoUrlInput !== '') {
-                $mediaIns->execute([$savedProductId, 'video', $videoUrlInput, 99]);
+            }
+
+            // Multiple uploaded video files (MP4/WebM/Ogg)
+            if (!empty($_FILES['video_files']['name']) && is_array($_FILES['video_files']['name'])) {
+                $vCount = count($_FILES['video_files']['name']);
+                for ($vi = 0; $vi < $vCount; $vi++) {
+                    if (empty($_FILES['video_files']['name'][$vi])) continue;
+                    $singleVideo = [
+                        'name'     => $_FILES['video_files']['name'][$vi],
+                        'type'     => $_FILES['video_files']['type'][$vi] ?? '',
+                        'tmp_name' => $_FILES['video_files']['tmp_name'][$vi] ?? '',
+                        'error'    => $_FILES['video_files']['error'][$vi] ?? UPLOAD_ERR_NO_FILE,
+                        'size'     => $_FILES['video_files']['size'][$vi] ?? 0,
+                    ];
+                    $vErr  = null;
+                    $vPath = handleVideoUpload($singleVideo, 'videos', $vErr);
+                    if ($vPath) {
+                        $mediaIns->execute([$savedProductId, 'video', $vPath, 80 + $vi]);
+                    }
+                }
+            }
+
+            // Multiple video URLs (YouTube / MP4 links)
+            if (!empty($_POST['video_urls']) && is_array($_POST['video_urls'])) {
+                foreach ($_POST['video_urls'] as $idx => $vUrl) {
+                    $u = trim((string)$vUrl);
+                    if ($u !== '') {
+                        $mediaIns->execute([$savedProductId, 'video', $u, 95 + $idx]);
+                    }
+                }
             }
         }
 
@@ -459,7 +538,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
 
             $upd = $pdo->prepare('
                 UPDATE orders
-                SET status = ?, courier_name = ?, tracking_number = ?, tracking_note = ?, shipped_at = ?, delivered_at = ?
+                SET status = ?, is_opened = 1, courier_name = ?, tracking_number = ?, tracking_note = ?, shipped_at = ?, delivered_at = ?
                 WHERE id = ? AND vendor_id = ?
             ');
             $upd->execute([$newStatus, $courierName, $trackingNumber, $trackingNote, $shippedAt, $deliveredAt, $orderId, $activeVendorId]);
@@ -475,6 +554,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
             setFlash('success', 'Order ' . $existingOrder['order_code'] . ' updated to "' . $stLabel . '"' . ($trackingNumber !== '' ? ' · Tracking ID: ' . $trackingNumber : '') . '.');
         }
         redirectAdmin('orders', $activeVendorId);
+    }
+
+    // 5b. MARK ORDER AS OPENED (AJAX when seller clicks an order in list view)
+    if ($action === 'mark_order_opened') {
+        $orderId = (int)($_POST['order_id'] ?? 0);
+        if ($orderId > 0) {
+            $pdo->prepare('UPDATE orders SET is_opened = 1 WHERE id = ? AND vendor_id = ?')->execute([$orderId, $activeVendorId]);
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => true]);
+        exit;
     }
 
     // 6. SEND CUSTOM PUSH NOTIFICATION
@@ -525,6 +615,155 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $vendor) {
         }
         redirectAdmin('notifications', $activeVendorId);
     }
+
+    // 9. SAVE CATEGORY (CREATE OR EDIT TITLE, COVER PHOTO & DESCRIPTION)
+    if ($action === 'save_category') {
+        $catId        = (int)($_POST['category_id'] ?? 0);
+        $originalName = trim((string)($_POST['original_name'] ?? ''));
+        $catName      = trim((string)($_POST['category_name'] ?? ''));
+        $catDesc      = trim((string)($_POST['category_description'] ?? ''));
+        $catImgUrl    = trim((string)($_POST['category_image_url'] ?? ''));
+        $removeImg    = !empty($_POST['remove_category_image']);
+
+        if ($catName === '') {
+            setFlash('danger', 'Category title is required.');
+            redirectAdmin('categories', $activeVendorId);
+        }
+
+        // Look up existing vendor_categories record (by id or original_name)
+        $existingCat = null;
+        if ($catId > 0) {
+            $ecStmt = $pdo->prepare('SELECT * FROM vendor_categories WHERE id = ? AND vendor_id = ? LIMIT 1');
+            $ecStmt->execute([$catId, $activeVendorId]);
+            $existingCat = $ecStmt->fetch() ?: null;
+        }
+        if (!$existingCat && $originalName !== '') {
+            $ecStmt = $pdo->prepare('SELECT * FROM vendor_categories WHERE LOWER(name) = LOWER(?) AND vendor_id = ? LIMIT 1');
+            $ecStmt->execute([$originalName, $activeVendorId]);
+            $existingCat = $ecStmt->fetch() ?: null;
+        }
+
+        $imagePath = $existingCat['image_path'] ?? null;
+        if ($removeImg) {
+            deleteLocalUpload($imagePath);
+            $imagePath = null;
+        } elseif (!empty($_FILES['category_image_file']['name'])) {
+            $uploadErr = null;
+            $uploaded  = handleImageUpload($_FILES['category_image_file'], 'store', $uploadErr);
+            if ($uploadErr) {
+                setFlash('danger', 'Category photo error: ' . $uploadErr);
+                redirectAdmin('categories', $activeVendorId);
+            }
+            if ($uploaded) {
+                deleteLocalUpload($imagePath);
+                $imagePath = $uploaded;
+            }
+        } elseif ($catImgUrl !== '') {
+            $imagePath = $catImgUrl;
+        }
+
+        try {
+            $isBrandNew = ($existingCat === null && $originalName === '');
+            if ($existingCat) {
+                $upd = $pdo->prepare('UPDATE vendor_categories SET name = ?, image_path = ?, description = ? WHERE id = ? AND vendor_id = ?');
+                $upd->execute([$catName, $imagePath, $catDesc, (int)$existingCat['id'], $activeVendorId]);
+            } else {
+                $ins = $pdo->prepare('INSERT INTO vendor_categories (vendor_id, name, image_path, description) VALUES (?, ?, ?, ?)');
+                $ins->execute([$activeVendorId, $catName, $imagePath, $catDesc]);
+            }
+
+            // Rename matching products when category title changed
+            $oldNameForRename = $originalName !== '' ? $originalName : ($existingCat['name'] ?? '');
+            if ($oldNameForRename !== '' && $oldNameForRename !== $catName) {
+                $pUpd = $pdo->prepare('UPDATE products SET category = ? WHERE vendor_id = ? AND LOWER(category) = LOWER(?)');
+                $pUpd->execute([$catName, $activeVendorId, $oldNameForRename]);
+            }
+
+            if ($isBrandNew) {
+                logSellerActivity($pdo, $activeVendorId, 'store_update', 'Created new category "' . $catName . '"');
+                try {
+                    $nIns = $pdo->prepare('INSERT INTO store_notifications (vendor_id, notif_type, title, body, target_url, is_active) VALUES (?, "new_category", ?, ?, ?, 1)');
+                    $nIns->execute([
+                        $activeVendorId,
+                        'New Category: ' . $catName . ' at ' . $vendor['name'],
+                        $catDesc !== '' ? $catDesc : ('Explore our brand new ' . $catName . ' collection!'),
+                        'products.php?store=' . urlencode($vendor['subdomain']) . '&category=' . urlencode($catName),
+                    ]);
+                    sendWebPushToVendor($pdo, $activeVendorId);
+                } catch (Throwable $e) {}
+                setFlash('success', 'Category "' . $catName . '" created!');
+            } else {
+                logSellerActivity($pdo, $activeVendorId, 'store_update', 'Updated category "' . $catName . '"', $oldNameForRename !== $catName ? ('Renamed from ' . $oldNameForRename) : 'Updated cover photo / details');
+                setFlash('success', 'Saved changes to category "' . $catName . '"!');
+            }
+        } catch (Throwable $e) {
+            setFlash('danger', 'Could not save category (a category with that name may already exist).');
+        }
+        redirectAdmin('categories', $activeVendorId);
+    }
+
+    // 10. DELETE CATEGORY
+    if ($action === 'delete_category') {
+        $catId   = (int)($_POST['category_id'] ?? 0);
+        $catName = trim((string)($_POST['category_name'] ?? ''));
+
+        if ($catId > 0) {
+            $sel = $pdo->prepare('SELECT image_path, name FROM vendor_categories WHERE id = ? AND vendor_id = ? LIMIT 1');
+            $sel->execute([$catId, $activeVendorId]);
+            $row = $sel->fetch();
+            if ($row) {
+                deleteLocalUpload($row['image_path']);
+                $pdo->prepare('DELETE FROM vendor_categories WHERE id = ? AND vendor_id = ?')->execute([$catId, $activeVendorId]);
+                if ($catName === '') $catName = $row['name'];
+            }
+        }
+        if ($catName !== '' && strtolower($catName) !== 'general') {
+            $pdo->prepare('UPDATE products SET category = "General" WHERE vendor_id = ? AND LOWER(category) = LOWER(?)')->execute([$activeVendorId, $catName]);
+            setFlash('success', 'Removed category "' . $catName . '" (any products in it were moved to General).');
+        }
+        redirectAdmin('categories', $activeVendorId);
+    }
+
+    // 11. ASSIGN / ADD EXISTING PRODUCTS TO A CATEGORY
+    if ($action === 'assign_category_products') {
+        $catName     = trim((string)($_POST['category_name'] ?? ''));
+        $selectedIds = array_map('intval', is_array($_POST['product_ids'] ?? null) ? $_POST['product_ids'] : []);
+        $selectedIds = array_values(array_filter($selectedIds, fn($id) => $id > 0));
+
+        if ($catName !== '') {
+            // Ensure category exists in vendor_categories so it remains visible even if 0 products are selected
+            $chk = $pdo->prepare('SELECT id FROM vendor_categories WHERE vendor_id = ? AND LOWER(name) = LOWER(?) LIMIT 1');
+            $chk->execute([$activeVendorId, $catName]);
+            if (!$chk->fetch()) {
+                $pdo->prepare('INSERT INTO vendor_categories (vendor_id, name, description) VALUES (?, ?, "")')->execute([$activeVendorId, $catName]);
+            }
+
+            // Move any unchecked products that were previously in this category to General (if not General itself)
+            if (strtolower($catName) !== 'general') {
+                if (empty($selectedIds)) {
+                    $pdo->prepare('UPDATE products SET category = "General" WHERE vendor_id = ? AND LOWER(category) = LOWER(?)')
+                        ->execute([$activeVendorId, $catName]);
+                } else {
+                    $placeholders = implode(',', array_fill(0, count($selectedIds), '?'));
+                    $params       = array_merge([$activeVendorId, $catName], $selectedIds);
+                    $pdo->prepare("UPDATE products SET category = 'General' WHERE vendor_id = ? AND LOWER(category) = LOWER(?) AND id NOT IN ({$placeholders})")
+                        ->execute($params);
+                }
+            }
+
+            // Assign all checked products to this category
+            if (!empty($selectedIds)) {
+                $placeholders = implode(',', array_fill(0, count($selectedIds), '?'));
+                $params       = array_merge([$catName, $activeVendorId], $selectedIds);
+                $pdo->prepare("UPDATE products SET category = ? WHERE vendor_id = ? AND id IN ({$placeholders})")
+                    ->execute($params);
+            }
+
+            logSellerActivity($pdo, $activeVendorId, 'store_update', 'Updated products in category "' . $catName . '"', count($selectedIds) . ' products assigned');
+            setFlash('success', 'Updated "' . $catName . '" — ' . count($selectedIds) . ' ' . (count($selectedIds) === 1 ? 'product' : 'products') . ' assigned.');
+        }
+        redirectAdmin('categories', $activeVendorId);
+    }
 }
 
 // Fetch notifications & subscriber count
@@ -547,7 +786,11 @@ $vendorOrders       = [];
 $pendingOrdersCount = 0;
 $totalOrderRevenue  = 0.0;
 try {
-    $oStmt = $pdo->prepare('SELECT * FROM orders WHERE vendor_id = ? ORDER BY id DESC');
+    $oStmt = $pdo->prepare("
+        SELECT * FROM orders
+        WHERE vendor_id = ?
+        ORDER BY (CASE WHEN is_opened = 0 AND status != 'cancelled' THEN 0 ELSE 1 END) ASC, id DESC
+    ");
     $oStmt->execute([$activeVendorId]);
     $vendorOrders = $oStmt->fetchAll();
 
@@ -589,6 +832,7 @@ try {
 
 // Fetch products & categories
 $products = [];
+$mediaByProduct = [];
 $existingCategories = ['Workspace', 'Audio', 'Lighting', 'Accessories', 'Apparel', 'Home', 'Tech'];
 $productCategories = ['All'];
 
@@ -596,6 +840,25 @@ if ($vendor) {
     $stmt = $pdo->prepare('SELECT * FROM products WHERE vendor_id = ? ORDER BY id DESC');
     $stmt->execute([$activeVendorId]);
     $products = $stmt->fetchAll();
+
+    if (!empty($products)) {
+        $pmStmt = $pdo->prepare('
+            SELECT pm.* FROM product_media pm
+            INNER JOIN products p ON p.id = pm.product_id
+            WHERE p.vendor_id = ?
+            ORDER BY pm.sort_order ASC, pm.id ASC
+        ');
+        $pmStmt->execute([$activeVendorId]);
+        foreach ($pmStmt->fetchAll() as $pm) {
+            $pid = (int)$pm['product_id'];
+            $mediaByProduct[$pid][] = [
+                'id'          => (int)$pm['id'],
+                'media_type'  => $pm['media_type'],
+                'media_path'  => $pm['media_path'],
+                'preview_url' => assetUrl($pm['media_path'], '../'),
+            ];
+        }
+    }
 
     foreach ($products as $p) {
         if (!in_array($p['category'], $existingCategories, true)) {
@@ -607,11 +870,64 @@ if ($vendor) {
     }
 }
 
+// Build unified Managed Categories list (merging vendor_categories + products.category)
+$managedCategories = [];
+if ($vendor) {
+    $vcRows = [];
+    try {
+        $vcStmt = $pdo->prepare('SELECT * FROM vendor_categories WHERE vendor_id = ? ORDER BY sort_order ASC, id ASC');
+        $vcStmt->execute([$activeVendorId]);
+        $vcRows = $vcStmt->fetchAll();
+    } catch (Throwable $e) {}
+
+    foreach ($vcRows as $vc) {
+        $key = strtolower(trim((string)$vc['name']));
+        $managedCategories[$key] = [
+            'id'           => (int)$vc['id'],
+            'name'         => $vc['name'],
+            'image_path'   => $vc['image_path'] ?? '',
+            'preview_url'  => !empty($vc['image_path']) ? assetUrl($vc['image_path'], '../') : '',
+            'description'  => $vc['description'] ?? '',
+            'product_count'=> 0,
+            'fallback_img' => '',
+        ];
+        if (!in_array($vc['name'], $existingCategories, true)) {
+            $existingCategories[] = $vc['name'];
+        }
+    }
+
+    foreach ($products as $p) {
+        $cName = trim((string)$p['category']) ?: 'General';
+        $key   = strtolower($cName);
+        if (!isset($managedCategories[$key])) {
+            $managedCategories[$key] = [
+                'id'           => 0,
+                'name'         => $cName,
+                'image_path'   => '',
+                'preview_url'  => '',
+                'description'  => '',
+                'product_count'=> 0,
+                'fallback_img' => '',
+            ];
+        }
+        $managedCategories[$key]['product_count']++;
+        if ($managedCategories[$key]['fallback_img'] === '' && !empty($p['image_path'])) {
+            $managedCategories[$key]['fallback_img'] = assetUrl($p['image_path'], '../');
+        }
+    }
+}
+
 $flash     = $_SESSION['admin_flash'] ?? null;
 unset($_SESSION['admin_flash']);
 $token     = csrf_token();
 $currLogo  = assetUrl($vendor['logo_path'] ?? null, '../');
 $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
+
+// Build exact public shareable storefront URL for this seller's unique QR code
+$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') ? 'https' : 'http';
+$host   = $_SERVER['HTTP_HOST'] ?? 'localhost';
+$baseDir = rtrim(dirname(dirname($_SERVER['SCRIPT_NAME'] ?? '/smartb/admin/index.php')), '/\\');
+$shareStoreUrl = $scheme . '://' . $host . ($baseDir ? $baseDir : '') . '/index.php?store=' . urlencode($vendor['subdomain'] ?? '');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -678,6 +994,11 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                     <i class="bi bi-grid-fill"></i>Products
                     <span class="badge rounded-pill <?= $tab === 'products' ? 'bg-white text-dark' : 'bg-light text-dark' ?>"><?= count($products) ?></span>
                 </a>
+                <a href="index.php?tab=categories&vendor_id=<?= $activeVendorId ?>"
+                   class="studio-tab-btn <?= $tab === 'categories' ? 'active' : '' ?>">
+                    <i class="bi bi-folder-fill"></i>Categories
+                    <span class="badge rounded-pill <?= $tab === 'categories' ? 'bg-white text-dark' : 'bg-light text-dark' ?>"><?= count($managedCategories) ?></span>
+                </a>
                 <a href="index.php?tab=orders&vendor_id=<?= $activeVendorId ?>"
                    class="studio-tab-btn <?= $tab === 'orders' ? 'active' : '' ?>">
                     <i class="bi bi-bag-check-fill"></i>Orders
@@ -711,6 +1032,9 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
             <div class="studio-actions">
                 <button type="button" class="studio-action-btn is-primary" id="openAddProductBtn" title="Add Product">
                     <i class="bi bi-plus-lg"></i><span>Add Product</span>
+                </button>
+                <button type="button" class="studio-action-btn" data-bs-toggle="modal" data-bs-target="#storeQrModal" title="Share Store QR Code">
+                    <i class="bi bi-qr-code"></i><span>Store QR</span>
                 </button>
                 <a href="../index.php?store=<?= urlencode($vendor['subdomain'] ?? '') ?>"
                    target="_blank" class="studio-action-btn" title="Live Store">
@@ -899,6 +1223,68 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                             </div>
                         </div>
 
+                        <!-- Drag & Drop Storefront Page Layout Builder (Place Offers Banner Anywhere) -->
+                        <?php
+                        $layoutCatalog = [
+                            'offers_banner' => ['label' => 'Sales & Offers Promo Banner',        'desc' => 'Deals Live badge, max % OFF & Shop Best Sellers CTA', 'icon' => 'bi-fire',             'highlight' => true],
+                            'products'      => ['label' => 'Best Selling Products Grid',         'desc' => 'Main filterable product catalog & sort bar',          'icon' => 'bi-grid-fill',        'highlight' => false],
+                            'highlights'    => ['label' => 'Store Highlights (Featured & New)',  'desc' => 'Tabbed Featured Items & New Arrivals showcase',       'icon' => 'bi-star-fill',        'highlight' => false],
+                            'policies'      => ['label' => 'Store Trust & Policies Panel',       'desc' => 'Rating card, fast dispatch, returns & support info',  'icon' => 'bi-shield-check',     'highlight' => false],
+                            'reviews'       => ['label' => 'Customer Store Reviews',             'desc' => 'Buyer reviews list & review submission form',         'icon' => 'bi-chat-quote-fill',  'highlight' => false],
+                        ];
+                        $savedOrder = array_filter(array_map('trim', explode(',', (string)($vendor['layout_order'] ?? 'products,offers_banner,highlights,policies,reviews'))));
+                        $orderedKeys = array_values(array_unique(array_intersect($savedOrder, array_keys($layoutCatalog))));
+                        foreach (array_keys($layoutCatalog) as $k) {
+                            if (!in_array($k, $orderedKeys, true)) $orderedKeys[] = $k;
+                        }
+                        ?>
+                        <div class="mt-4 p-3 p-md-4 rounded-4 border" style="background:#FAFBFD;">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                <div>
+                                    <div class="fw-bold small d-flex align-items-center gap-2">
+                                        <i class="bi bi-arrows-move text-primary"></i>
+                                        Storefront Page Layout — Drag to Place Offers Banner
+                                    </div>
+                                    <div class="text-muted" style="font-size:0.75rem;">Drag and drop sections (or use ↑ / ↓ on mobile) to choose exactly where your Offers Banner appears on your live page.</div>
+                                </div>
+                                <span class="badge rounded-pill" style="background:#FFF2E6;color:#C2410C;">Live Layout</span>
+                            </div>
+
+                            <input type="hidden" name="layout_order" id="layoutOrderInput" value="<?= h(implode(',', $orderedKeys)) ?>">
+
+                            <div id="layoutSortableList" class="d-flex flex-column gap-2">
+                                <?php foreach ($orderedKeys as $bKey):
+                                    $bMeta = $layoutCatalog[$bKey];
+                                ?>
+                                    <div class="layout-drag-item d-flex align-items-center justify-content-between gap-2 p-2.5 px-3 rounded-3 border bg-white"
+                                         draggable="true"
+                                         data-block="<?= h($bKey) ?>"
+                                         style="cursor:grab;<?= $bMeta['highlight'] ? 'border-color:#FDBA74 !important;background:linear-gradient(90deg,#FFF7ED 0%,#FFFFFF 65%);' : '' ?>">
+                                        <div class="d-flex align-items-center gap-2 min-w-0">
+                                            <i class="bi bi-grip-vertical text-muted fs-5 flex-shrink-0"></i>
+                                            <span class="d-inline-flex align-items-center justify-content-center rounded-3 flex-shrink-0"
+                                                  style="width:34px;height:34px;<?= $bMeta['highlight'] ? 'background:#FF7A00;color:#fff;' : 'background:#EBF2FF;color:#003B95;' ?>">
+                                                <i class="bi <?= h($bMeta['icon']) ?>"></i>
+                                            </span>
+                                            <div class="min-w-0">
+                                                <div class="fw-bold small text-dark text-truncate">
+                                                    <?= h($bMeta['label']) ?>
+                                                    <?php if ($bMeta['highlight']): ?>
+                                                        <span class="badge rounded-pill ms-1" style="background:#FF7A00;color:#fff;font-size:0.64rem;">Draggable Offer</span>
+                                                    <?php endif; ?>
+                                                </div>
+                                                <div class="text-muted text-truncate" style="font-size:0.73rem;"><?= h($bMeta['desc']) ?></div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                            <button type="button" class="btn btn-sm btn-light border rounded-circle move-block-up" style="width:28px;height:28px;padding:0;" title="Move Up"><i class="bi bi-arrow-up"></i></button>
+                                            <button type="button" class="btn btn-sm btn-light border rounded-circle move-block-down" style="width:28px;height:28px;padding:0;" title="Move Down"><i class="bi bi-arrow-down"></i></button>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
                         <div class="mt-4 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <span class="small text-muted">Tip: Every edit updates your live storefront instantly after saving.</span>
                             <button type="submit" class="btn btn-gv-primary px-4">
@@ -967,6 +1353,8 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                         'image_path'     => $p['image_path'] ?? '',
                         'preview_url'    => $thumb,
                         'description'    => $p['description'] ?? '',
+                        'options'        => !empty($p['options_json']) ? (json_decode($p['options_json'], true) ?: []) : [],
+                        'media'          => $mediaByProduct[(int)$p['id']] ?? [],
                         'is_featured'    => !empty($p['is_featured']) ? 1 : 0,
                         'is_new_arrival' => !empty($p['is_new_arrival']) ? 1 : 0,
                     ];
@@ -1026,19 +1414,285 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                     </div>
                 <?php endforeach; ?>
             </div>
+        <?php elseif ($tab === 'categories'): ?>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                <div>
+                    <h1 class="h4 fw-bold mb-1">Store <span style="color:var(--gv-blue);">Categories</span></h1>
+                    <p class="text-muted small mb-0">Edit category titles, upload custom category cover photos, and add short descriptions shown on your storefront.</p>
+                </div>
+                <button type="button" class="btn btn-gv-primary btn-sm px-3" id="openAddCategoryBtn">
+                    <i class="bi bi-plus-lg me-1"></i>New Category
+                </button>
+            </div>
+
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 g-4">
+                <?php foreach ($managedCategories as $mc):
+                    $catThumb = $mc['preview_url'] ?: ($mc['fallback_img'] ?: 'https://placehold.co/600x380/EBF2FF/003B95?text=' . urlencode($mc['name']));
+                    $mcPayload = [
+                        'id'          => $mc['id'],
+                        'name'        => $mc['name'],
+                        'image_path'  => $mc['image_path'],
+                        'preview_url' => $catThumb,
+                        'has_custom'  => $mc['preview_url'] !== '',
+                        'description' => $mc['description'],
+                    ];
+                ?>
+                    <div class="col">
+                        <div class="studio-product-card h-100">
+                            <div class="studio-product-img" style="aspect-ratio: 16/10;">
+                                <img src="<?= h($catThumb) ?>" alt="<?= h($mc['name']) ?>" loading="lazy">
+                                <span class="badge rounded-pill position-absolute top-0 start-0 m-2" style="background:rgba(7,25,58,0.78);color:#fff;">
+                                    <?= (int)$mc['product_count'] ?> <?= (int)$mc['product_count'] === 1 ? 'product' : 'products' ?>
+                                </span>
+                                <?php if ($mc['preview_url'] !== ''): ?>
+                                    <span class="badge rounded-pill position-absolute top-0 end-0 m-2" style="background:#047857;color:#fff;">Custom Photo</span>
+                                <?php endif; ?>
+                            </div>
+                            <div class="p-3 d-flex flex-column flex-grow-1">
+                                <h2 class="h6 fw-bold mb-1"><?= h($mc['name']) ?></h2>
+                                <p class="small text-muted mb-3">
+                                    <?= $mc['description'] !== '' ? h($mc['description']) : 'No custom description yet — click Edit to add a title photo or description.' ?>
+                                </p>
+                                <div class="mt-auto d-flex flex-wrap gap-2">
+                                    <button type="button"
+                                            class="btn btn-gv-primary btn-sm flex-grow-1 assign-cat-products-btn"
+                                            data-cat-name="<?= h($mc['name']) ?>">
+                                        <i class="bi bi-plus-circle me-1"></i>Add Products
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-gv-soft btn-sm edit-category-btn"
+                                            data-cat='<?= h(json_encode($mcPayload, JSON_UNESCAPED_SLASHES)) ?>'
+                                            title="Edit Title & Photo">
+                                        <i class="bi bi-pencil-square text-primary"></i> Edit
+                                    </button>
+                                    <?php if (strtolower($mc['name']) !== 'general'): ?>
+                                        <form method="POST" action="index.php?tab=categories&vendor_id=<?= $activeVendorId ?>" onsubmit="return confirm('Delete this category? Products in it will move to General.');">
+                                            <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                                            <input type="hidden" name="action" value="delete_category">
+                                            <input type="hidden" name="category_id" value="<?= (int)$mc['id'] ?>">
+                                            <input type="hidden" name="category_name" value="<?= h($mc['name']) ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle" style="width:34px;height:34px;" title="Delete Category">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+
+            <!-- Modal: Add / Edit Category Title, Photo & Description -->
+            <div class="modal fade" id="categoryModal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg" style="border-radius: 22px;">
+                        <div class="modal-header border-0 pb-0">
+                            <h5 class="modal-title fw-bold" id="catModalTitle">Edit Category</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <form method="POST" action="index.php?tab=categories&vendor_id=<?= $activeVendorId ?>" enctype="multipart/form-data" id="categoryModalForm">
+                                <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                                <input type="hidden" name="action" value="save_category">
+                                <input type="hidden" name="category_id" id="catModalId" value="0">
+                                <input type="hidden" name="original_name" id="catModalOrigName" value="">
+
+                                <div class="mb-3 text-center">
+                                    <img id="catModalPreview" src="" alt="Category Preview" class="rounded-4 border w-100 object-fit-cover mb-2 d-none" style="max-height: 170px;">
+                                    <label class="studio-label text-start"><i class="bi bi-image-fill"></i>Category Cover Photo</label>
+                                    <input type="file" name="category_image_file" id="catModalFile" class="form-control form-control-sm mb-2" accept="image/*">
+                                    <input type="url" name="category_image_url" id="catModalImgUrl" class="form-control form-control-sm" placeholder="Or paste a cover photo URL">
+                                    <div class="form-check text-start mt-2 d-none" id="catRemoveImgWrap">
+                                        <input class="form-check-input" type="checkbox" name="remove_category_image" id="catRemoveImgCheck" value="1">
+                                        <label class="form-check-label small text-danger" for="catRemoveImgCheck">Remove custom cover photo</label>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="studio-label"><i class="bi bi-tag-fill"></i>Category Title *</label>
+                                    <input type="text" name="category_name" id="catModalName" class="form-control rounded-3" required placeholder="e.g. Oversized Hoodies">
+                                    <div class="form-text" style="font-size:0.72rem;">Renaming updates all products in this category automatically.</div>
+                                </div>
+
+                                <div class="mb-4">
+                                    <label class="studio-label"><i class="bi bi-card-text"></i>Short Description (Optional)</label>
+                                    <textarea name="category_description" id="catModalDesc" rows="2" class="form-control rounded-3" placeholder="Shown on your store's Categories page..."></textarea>
+                                </div>
+
+                                <button type="submit" class="btn btn-gv-primary w-100 py-2">
+                                    <i class="bi bi-check2-circle me-1"></i>Save Category
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal: Add / Assign Products to Category -->
+            <div class="modal fade" id="assignCategoryProductsModal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+                    <div class="modal-content border-0 shadow-lg" style="border-radius: 22px;">
+                        <div class="modal-header border-0 pb-0">
+                            <div>
+                                <h5 class="modal-title fw-bold mb-0" id="assignCatModalTitle">Add Products to Category</h5>
+                                <div class="small text-muted">Select existing products or create a new one in this category</div>
+                            </div>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="d-flex gap-2 mb-3">
+                                <input type="search" id="assignProdSearch" class="form-control form-control-sm rounded-pill px-3" placeholder="Filter products...">
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 text-nowrap fw-semibold" id="createNewProdInCatBtn">
+                                    <i class="bi bi-plus-lg me-1"></i>New Product
+                                </button>
+                            </div>
+
+                            <form method="POST" action="index.php?tab=categories&vendor_id=<?= $activeVendorId ?>" id="assignCatProductsForm">
+                                <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                                <input type="hidden" name="action" value="assign_category_products">
+                                <input type="hidden" name="category_name" id="assignCatNameInput" value="">
+
+                                <?php if (empty($products)): ?>
+                                    <div class="text-center py-4 small text-muted">
+                                        No products in your store yet. Click <strong>+ New Product</strong> above to create your first product in this category!
+                                    </div>
+                                <?php else: ?>
+                                    <div class="d-flex flex-column gap-2 mb-3" id="assignProdList" style="max-height: 330px; overflow-y: auto;">
+                                        <?php foreach ($products as $ap):
+                                            $apThumb = assetUrl($ap['image_path'], '../') ?: 'https://placehold.co/100x100/EBF2FF/003B95?text=IMG';
+                                        ?>
+                                            <label class="assign-prod-row d-flex align-items-center gap-2 p-2 rounded-3 border bg-white"
+                                                   data-name="<?= h(strtolower($ap['name'])) ?>"
+                                                   data-current-cat="<?= h(strtolower(trim((string)$ap['category']))) ?>"
+                                                   style="cursor:pointer;">
+                                                <input class="form-check-input m-0 flex-shrink-0 assign-prod-cb" type="checkbox"
+                                                       name="product_ids[]" value="<?= (int)$ap['id'] ?>">
+                                                <img src="<?= h($apThumb) ?>" alt="" class="rounded-2 object-fit-cover flex-shrink-0" style="width:40px;height:40px;">
+                                                <div class="min-w-0 flex-grow-1">
+                                                    <div class="fw-semibold small text-truncate"><?= h($ap['name']) ?></div>
+                                                    <div class="text-muted" style="font-size:0.72rem;">
+                                                        <?= formatINR((float)$ap['price']) ?> · Currently: <strong><?= h($ap['category']) ?></strong>
+                                                    </div>
+                                                </div>
+                                            </label>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
+
+                                <button type="submit" class="btn btn-gv-primary w-100 py-2">
+                                    <i class="bi bi-check2-circle me-1"></i>Save Products to Category
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <script>
+                window.addEventListener('DOMContentLoaded', function () {
+                    const modalEl = document.getElementById('categoryModal');
+                    const catModal = modalEl ? new bootstrap.Modal(modalEl) : null;
+                    const assignEl = document.getElementById('assignCategoryProductsModal');
+                    const assignModal = assignEl ? new bootstrap.Modal(assignEl) : null;
+                    const preview  = document.getElementById('catModalPreview');
+                    const fileIn   = document.getElementById('catModalFile');
+                    const rmWrap   = document.getElementById('catRemoveImgWrap');
+                    const rmCheck  = document.getElementById('catRemoveImgCheck');
+                    let currentAssignCat = '';
+
+                    document.querySelectorAll('.assign-cat-products-btn').forEach((btn) => {
+                        btn.addEventListener('click', () => {
+                            currentAssignCat = btn.dataset.catName || '';
+                            document.getElementById('assignCatModalTitle').textContent = 'Products in "' + currentAssignCat + '"';
+                            document.getElementById('assignCatNameInput').value = currentAssignCat;
+                            const targetLower = currentAssignCat.toLowerCase();
+                            document.querySelectorAll('.assign-prod-row').forEach((row) => {
+                                row.classList.remove('d-none');
+                                const cb = row.querySelector('.assign-prod-cb');
+                                if (cb) cb.checked = (row.dataset.currentCat === targetLower);
+                            });
+                            const sIn = document.getElementById('assignProdSearch');
+                            if (sIn) sIn.value = '';
+                            assignModal?.show();
+                        });
+                    });
+
+                    document.getElementById('assignProdSearch')?.addEventListener('input', (e) => {
+                        const q = e.target.value.trim().toLowerCase();
+                        document.querySelectorAll('.assign-prod-row').forEach((row) => {
+                            row.classList.toggle('d-none', q !== '' && !row.dataset.name.includes(q));
+                        });
+                    });
+
+                    document.getElementById('createNewProdInCatBtn')?.addEventListener('click', () => {
+                        assignModal?.hide();
+                        document.getElementById('openAddProductBtn')?.click();
+                        const catInput = document.getElementById('drawerCategory');
+                        if (catInput && currentAssignCat) catInput.value = currentAssignCat;
+                    });
+
+                    document.getElementById('openAddCategoryBtn')?.addEventListener('click', () => {
+                        document.getElementById('catModalTitle').textContent = 'Add New Category';
+                        document.getElementById('categoryModalForm').reset();
+                        document.getElementById('catModalId').value = '0';
+                        document.getElementById('catModalOrigName').value = '';
+                        preview.src = '';
+                        preview.classList.add('d-none');
+                        rmWrap.classList.add('d-none');
+                        catModal?.show();
+                    });
+
+                    document.querySelectorAll('.edit-category-btn').forEach((btn) => {
+                        btn.addEventListener('click', () => {
+                            const c = JSON.parse(btn.dataset.cat);
+                            document.getElementById('catModalTitle').textContent = 'Edit Category';
+                            document.getElementById('categoryModalForm').reset();
+                            document.getElementById('catModalId').value = c.id;
+                            document.getElementById('catModalOrigName').value = c.name;
+                            document.getElementById('catModalName').value = c.name;
+                            document.getElementById('catModalDesc').value = c.description || '';
+                            document.getElementById('catModalImgUrl').value = /^https?:\/\//i.test(c.image_path || '') ? c.image_path : '';
+                            if (c.preview_url) {
+                                preview.src = c.preview_url;
+                                preview.classList.remove('d-none');
+                            } else {
+                                preview.classList.add('d-none');
+                            }
+                            rmWrap.classList.toggle('d-none', !c.has_custom);
+                            if (rmCheck) rmCheck.checked = false;
+                            catModal?.show();
+                        });
+                    });
+
+                    fileIn?.addEventListener('change', () => {
+                        const f = fileIn.files[0];
+                        if (!f) return;
+                        const reader = new FileReader();
+                        reader.onload = (ev) => {
+                            preview.src = ev.target.result;
+                            preview.classList.remove('d-none');
+                        };
+                        reader.readAsDataURL(f);
+                    });
+                });
+            </script>
         <?php elseif ($tab === 'orders'):
-            $orderStatuses = getOrderStatuses();
-            $shippedCount  = 0;
+            $orderStatuses  = getOrderStatuses();
+            $unopenedCount  = 0;
+            $unshippedCount = 0;
+            $shippedCount   = 0;
             $deliveredCount = 0;
             foreach ($vendorOrders as $vo) {
+                if (empty($vo['is_opened']) && $vo['status'] !== 'cancelled') $unopenedCount++;
+                if (in_array($vo['status'], ['placed', 'confirmed', 'packed'], true)) $unshippedCount++;
                 if (in_array($vo['status'], ['shipped', 'out_for_delivery'], true)) $shippedCount++;
                 if ($vo['status'] === 'delivered') $deliveredCount++;
             }
         ?>
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
                 <div>
-                    <h1 class="h4 fw-bold mb-1">Buyer Orders &amp; Shipment Tracking</h1>
-                    <p class="text-muted small mb-0">View customer orders, update shipping status, and share demo courier tracking IDs with buyers.</p>
+                    <h1 class="h4 fw-bold mb-1">Buyer Orders &amp; Fulfillment</h1>
+                    <p class="text-muted small mb-0">Click any order row to inspect full details, mark as opened, and update shipping or tracking.</p>
                 </div>
                 <span class="badge rounded-pill px-3 py-2" style="background:#FFF2E6;color:#C2410C;">
                     <i class="bi bi-broadcast me-1"></i>Courier Tracking API (Demo Mode)
@@ -1049,14 +1703,14 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
             <div class="row g-3 mb-4">
                 <div class="col-6 col-lg-3">
                     <div class="studio-card p-3 h-100">
-                        <div class="small text-muted fw-semibold mb-1">Total Orders</div>
-                        <div class="h4 fw-bold mb-0"><?= count($vendorOrders) ?></div>
+                        <div class="small text-muted fw-semibold mb-1">New / Unopened</div>
+                        <div class="h4 fw-bold mb-0" style="color:#DC2626;" id="kpiUnopenedCount"><?= $unopenedCount ?></div>
                     </div>
                 </div>
                 <div class="col-6 col-lg-3">
                     <div class="studio-card p-3 h-100">
-                        <div class="small text-muted fw-semibold mb-1">Pending / To Ship</div>
-                        <div class="h4 fw-bold mb-0" style="color:#FF7A00;"><?= $pendingOrdersCount ?></div>
+                        <div class="small text-muted fw-semibold mb-1">Unshipped (To Ship)</div>
+                        <div class="h4 fw-bold mb-0" style="color:#FF7A00;"><?= $unshippedCount ?></div>
                     </div>
                 </div>
                 <div class="col-6 col-lg-3">
@@ -1077,116 +1731,283 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                 <div class="studio-card p-5 text-center">
                     <i class="bi bi-bag-check fs-1 text-muted opacity-50 d-block mb-2"></i>
                     <h2 class="h5 fw-bold mb-1">No Orders Yet</h2>
-                    <p class="text-muted small mb-0">When buyers place orders on your storefront, they will appear here with Order IDs and shipping controls.</p>
+                    <p class="text-muted small mb-0">When buyers place orders on your storefront, they will appear here as Unopened orders ready for fulfillment.</p>
                 </div>
             <?php else: ?>
-                <div class="d-flex flex-column gap-3">
-                    <?php foreach ($vendorOrders as $ord):
-                        $stMeta = getOrderStatusMeta($ord['status']);
-                    ?>
-                        <div class="studio-card p-3 p-md-4">
-                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-3 mb-3 border-bottom">
-                                <div class="d-flex flex-wrap align-items-center gap-2">
-                                    <span class="fw-bold font-monospace fs-6 text-primary"><?= h($ord['order_code']) ?></span>
-                                    <span class="badge rounded-pill px-3 py-1.5" style="background:<?= $stMeta['bg'] ?>;color:<?= $stMeta['color'] ?>;">
-                                        <i class="bi <?= $stMeta['icon'] ?> me-1"></i><?= h($stMeta['label']) ?>
-                                    </span>
-                                    <span class="text-muted small">· <?= !empty($ord['created_at']) ? date('d M Y, h:i A', strtotime($ord['created_at'])) : '' ?></span>
-                                </div>
-                                <div class="d-flex align-items-center gap-2">
-                                    <span class="fw-bold fs-6"><?= formatINR((float)$ord['total_amount']) ?></span>
-                                    <span class="badge rounded-pill bg-light text-dark border text-uppercase"><?= h($ord['payment_method']) ?></span>
-                                    <a href="../track.php?order=<?= urlencode($ord['order_code']) ?>&store=<?= urlencode($vendor['subdomain']) ?>"
-                                       target="_blank" class="btn btn-gv-soft btn-sm">
-                                        <i class="bi bi-truck me-1"></i>Track View
-                                    </a>
+                <div class="studio-card overflow-hidden">
+                    <!-- Filter Chips + Search Bar -->
+                    <div class="p-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2" style="background:#FAFBFD;">
+                        <div class="d-flex flex-wrap gap-1" id="orderFilterChips">
+                            <button type="button" class="filter-chip active" data-ofilter="all">All (<?= count($vendorOrders) ?>)</button>
+                            <button type="button" class="filter-chip" data-ofilter="unopened">
+                                <span class="d-inline-block rounded-circle me-1" style="width:7px;height:7px;background:#FF7A00;"></span>Unopened (<span id="chipUnopenedCount"><?= $unopenedCount ?></span>)
+                            </button>
+                            <button type="button" class="filter-chip" data-ofilter="unshipped">Unshipped (<?= $unshippedCount ?>)</button>
+                            <button type="button" class="filter-chip" data-ofilter="shipped">Shipped (<?= $shippedCount ?>)</button>
+                            <button type="button" class="filter-chip" data-ofilter="delivered">Delivered (<?= $deliveredCount ?>)</button>
+                        </div>
+                        <div class="position-relative" style="min-width: 220px; flex: 1 1 220px; max-width: 300px;">
+                            <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted small"></i>
+                            <input type="search" id="orderListSearch" class="form-control form-control-sm rounded-pill ps-5 bg-white" placeholder="Search Order ID, buyer, item...">
+                        </div>
+                    </div>
+
+                    <!-- Compact Scalable List View -->
+                    <div class="list-group list-group-flush" id="ordersListContainer">
+                        <?php foreach ($vendorOrders as $ord):
+                            $stMeta      = getOrderStatusMeta($ord['status']);
+                            $isUnopened  = empty($ord['is_opened']) && $ord['status'] !== 'cancelled';
+                            $isUnshipped = in_array($ord['status'], ['placed', 'confirmed', 'packed'], true);
+                            $isShipped   = in_array($ord['status'], ['shipped', 'out_for_delivery'], true);
+                            $itemNames   = array_map(fn($it) => (int)$it['quantity'] . '× ' . $it['product_name'], $ord['items']);
+                            $itemSummary = implode(', ', $itemNames);
+                            $ordPayload  = [
+                                'id'               => (int)$ord['id'],
+                                'order_code'       => $ord['order_code'],
+                                'status'           => $ord['status'],
+                                'status_label'     => $stMeta['label'],
+                                'status_bg'        => $stMeta['bg'],
+                                'status_color'     => $stMeta['color'],
+                                'is_opened'        => !empty($ord['is_opened']) ? 1 : 0,
+                                'buyer_name'       => $ord['buyer_name'],
+                                'buyer_phone'      => $ord['buyer_phone'],
+                                'buyer_email'      => $ord['buyer_email'] ?? '',
+                                'full_address'     => trim($ord['shipping_address'] . (!empty($ord['city']) ? ', ' . $ord['city'] : '') . (!empty($ord['state']) ? ', ' . $ord['state'] : '') . (!empty($ord['pincode']) ? ' - ' . $ord['pincode'] : '')),
+                                'payment_method'   => strtoupper($ord['payment_method'] ?: 'COD'),
+                                'total_formatted'  => formatINR((float)$ord['total_amount']),
+                                'courier_name'     => $ord['courier_name'] ?? '',
+                                'tracking_number'  => $ord['tracking_number'] ?? '',
+                                'tracking_note'    => $ord['tracking_note'] ?? '',
+                                'created_at'       => !empty($ord['created_at']) ? date('d M Y, h:i A', strtotime($ord['created_at'])) : '',
+                                'track_url'        => '../track.php?order=' . urlencode($ord['order_code']) . '&store=' . urlencode($vendor['subdomain']),
+                                'items'            => array_map(fn($it) => [
+                                    'name'    => $it['product_name'],
+                                    'qty'     => (int)$it['quantity'],
+                                    'options' => $it['selected_options'] ?? '',
+                                    'total'   => formatINR((float)$it['unit_price'] * (int)$it['quantity']),
+                                ], $ord['items']),
+                            ];
+                        ?>
+                            <div class="list-group-item list-group-item-action px-3 py-3 order-list-row"
+                                 style="cursor:pointer;<?= $isUnopened ? 'background:#FFFBF5;border-left:4px solid #FF7A00;' : '' ?>"
+                                 data-order-id="<?= (int)$ord['id'] ?>"
+                                 data-unopened="<?= $isUnopened ? '1' : '0' ?>"
+                                 data-unshipped="<?= $isUnshipped ? '1' : '0' ?>"
+                                 data-shipped="<?= $isShipped ? '1' : '0' ?>"
+                                 data-delivered="<?= $ord['status'] === 'delivered' ? '1' : '0' ?>"
+                                 data-search="<?= h(strtolower($ord['order_code'] . ' ' . $ord['buyer_name'] . ' ' . $ord['buyer_phone'] . ' ' . $itemSummary)) ?>"
+                                 data-order='<?= h(json_encode($ordPayload, JSON_UNESCAPED_SLASHES)) ?>'>
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                    <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
+                                        <div class="min-w-0">
+                                            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                                <span class="fw-bold font-monospace small text-primary"><?= h($ord['order_code']) ?></span>
+                                                <?php if ($isUnopened): ?>
+                                                    <span class="badge rounded-pill unopened-pill" style="background:#FF7A00;color:#fff;font-size:0.65rem;">UNOPENED</span>
+                                                <?php endif; ?>
+                                                <span class="badge rounded-pill" style="background:<?= $stMeta['bg'] ?>;color:<?= $stMeta['color'] ?>;font-size:0.7rem;">
+                                                    <i class="bi <?= $stMeta['icon'] ?> me-1"></i><?= h($stMeta['label']) ?>
+                                                </span>
+                                                <span class="text-muted" style="font-size:0.72rem;"><?= !empty($ord['created_at']) ? date('d M, h:i A', strtotime($ord['created_at'])) : '' ?></span>
+                                            </div>
+                                            <div class="small text-dark fw-semibold text-truncate">
+                                                <?= h($ord['buyer_name']) ?>
+                                                <?php if (!empty($ord['city'])): ?>
+                                                    <span class="text-muted fw-normal">· <?= h($ord['city']) ?></span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <div class="text-muted text-truncate" style="font-size:0.76rem;max-width:520px;">
+                                                <?= h($itemSummary) ?>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="d-flex align-items-center gap-3 flex-shrink-0 ms-auto">
+                                        <div class="text-end">
+                                            <div class="fw-bold small text-dark"><?= formatINR((float)$ord['total_amount']) ?></div>
+                                            <div class="text-muted text-uppercase" style="font-size:0.68rem;"><?= h($ord['payment_method']) ?></div>
+                                        </div>
+                                        <button type="button" class="btn btn-gv-soft btn-sm px-3 open-order-btn">
+                                            Manage <i class="bi bi-chevron-right ms-1"></i>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
+                        <?php endforeach; ?>
+                    </div>
+                    <div id="ordersEmptyFilter" class="text-center py-5 small text-muted d-none">
+                        No orders match this filter.
+                    </div>
+                </div>
 
-                            <div class="row g-3 align-items-start">
-                                <!-- Buyer & Items -->
-                                <div class="col-12 col-lg-5">
-                                    <div class="small fw-bold text-uppercase text-muted mb-1">Buyer &amp; Delivery Address</div>
-                                    <div class="fw-bold small"><?= h($ord['buyer_name']) ?></div>
-                                    <div class="small text-muted"><?= h($ord['buyer_phone']) ?><?= !empty($ord['buyer_email']) ? ' · ' . h($ord['buyer_email']) : '' ?></div>
-                                    <div class="small text-muted mb-3">
-                                        <?= h($ord['shipping_address']) ?>
-                                        <?= !empty($ord['city']) ? ', ' . h($ord['city']) : '' ?>
-                                        <?= !empty($ord['state']) ? ', ' . h($ord['state']) : '' ?>
-                                        <?= !empty($ord['pincode']) ? ' - ' . h($ord['pincode']) : '' ?>
-                                    </div>
+                <!-- Slide-Over Order Details & Shipping Drawer -->
+                <div class="offcanvas offcanvas-end studio-drawer" tabindex="-1" id="orderDetailDrawer" aria-labelledby="orderDrawerCode">
+                    <div class="offcanvas-header border-bottom" style="background:#FAFBFD;">
+                        <div>
+                            <h5 class="offcanvas-title fw-bold font-monospace text-primary mb-0" id="orderDrawerCode">SB-2026-0000</h5>
+                            <div class="small text-muted" id="orderDrawerDate"></div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+                    </div>
+                    <div class="offcanvas-body">
+                        <div class="d-flex align-items-center justify-content-between mb-3">
+                            <span id="orderDrawerStatusBadge" class="badge rounded-pill px-3 py-2"></span>
+                            <a href="#" target="_blank" id="orderDrawerTrackLink" class="btn btn-gv-soft btn-sm">
+                                <i class="bi bi-truck me-1"></i>Buyer Track View
+                            </a>
+                        </div>
 
-                                    <div class="small fw-bold text-uppercase text-muted mb-1">Items Ordered</div>
-                                    <div class="d-flex flex-column gap-1">
-                                        <?php foreach ($ord['items'] as $it): ?>
-                                            <div class="small d-flex justify-content-between bg-light rounded-3 px-2.5 py-1.5">
-                                                <span><strong><?= (int)$it['quantity'] ?>×</strong> <?= h($it['product_name']) ?></span>
-                                                <span class="fw-semibold"><?= formatINR((float)$it['unit_price'] * (int)$it['quantity']) ?></span>
-                                            </div>
-                                        <?php endforeach; ?>
-                                    </div>
-                                </div>
+                        <div class="p-3 rounded-4 border mb-3" style="background:#FAFBFD;">
+                            <div class="small fw-bold text-uppercase text-muted mb-1">Buyer &amp; Shipping Address</div>
+                            <div class="fw-bold small" id="orderDrawerBuyer"></div>
+                            <div class="small text-muted" id="orderDrawerContact"></div>
+                            <div class="small text-muted mt-1" id="orderDrawerAddr"></div>
+                        </div>
 
-                                <!-- Seller Fulfillment & Shipping Controls -->
-                                <div class="col-12 col-lg-7">
-                                    <form method="POST" action="index.php?tab=orders&vendor_id=<?= $activeVendorId ?>" class="p-3 rounded-4 border" style="background:#FAFBFD;">
-                                        <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
-                                        <input type="hidden" name="action" value="update_order_status">
-                                        <input type="hidden" name="order_id" value="<?= (int)$ord['id'] ?>">
-
-                                        <div class="row g-2 mb-2">
-                                            <div class="col-12 col-sm-6">
-                                                <label class="form-label small fw-semibold mb-1">Order Status</label>
-                                                <select name="status" class="form-select form-select-sm rounded-3">
-                                                    <?php foreach ($orderStatuses as $sk => $sm): ?>
-                                                        <option value="<?= h($sk) ?>" <?= $ord['status'] === $sk ? 'selected' : '' ?>><?= h($sm['label']) ?></option>
-                                                    <?php endforeach; ?>
-                                                </select>
-                                            </div>
-                                            <div class="col-12 col-sm-6">
-                                                <label class="form-label small fw-semibold mb-1">Courier Partner (Demo API)</label>
-                                                <select name="courier_name" class="form-select form-select-sm rounded-3">
-                                                    <option value="">-- Select Courier --</option>
-                                                    <?php
-                                                    $couriers = [
-                                                        'Delhivery Express (Demo API)',
-                                                        'BlueDart Air (Demo API)',
-                                                        'Shiprocket Surface (Demo API)',
-                                                        'Xpressbees Priority (Demo API)',
-                                                        'DTDC Standard (Demo API)',
-                                                    ];
-                                                    foreach ($couriers as $cName):
-                                                    ?>
-                                                        <option value="<?= h($cName) ?>" <?= $ord['courier_name'] === $cName ? 'selected' : '' ?>><?= h($cName) ?></option>
-                                                    <?php endforeach; ?>
-                                                </select>
-                                            </div>
-                                        </div>
-
-                                        <div class="row g-2 mb-2">
-                                            <div class="col-12 col-sm-6">
-                                                <label class="form-label small fw-semibold mb-1">Tracking / AWB Number</label>
-                                                <input type="text" name="tracking_number" class="form-control form-control-sm rounded-3 font-monospace"
-                                                       value="<?= h($ord['tracking_number']) ?>" placeholder="Auto-generated when Shipped">
-                                            </div>
-                                            <div class="col-12 col-sm-6">
-                                                <label class="form-label small fw-semibold mb-1">Shipment Note for Buyer</label>
-                                                <input type="text" name="tracking_note" class="form-control form-control-sm rounded-3"
-                                                       value="<?= h($ord['tracking_note']) ?>" placeholder="e.g. Dispatched from warehouse">
-                                            </div>
-                                        </div>
-
-                                        <div class="d-flex justify-content-end">
-                                            <button type="submit" class="btn btn-gv-primary btn-sm px-3">
-                                                <i class="bi bi-check2-circle me-1"></i>Update Order &amp; Tracking
-                                            </button>
-                                        </div>
-                                    </form>
-                                </div>
+                        <div class="mb-3">
+                            <div class="small fw-bold text-uppercase text-muted mb-2">Ordered Items</div>
+                            <div id="orderDrawerItems" class="d-flex flex-column gap-2 mb-2"></div>
+                            <div class="d-flex justify-content-between align-items-center pt-2 border-top small">
+                                <span class="text-muted">Total (<span id="orderDrawerPay"></span>)</span>
+                                <span class="fw-bold fs-6 text-primary" id="orderDrawerTotal"></span>
                             </div>
                         </div>
-                    <?php endforeach; ?>
+
+                        <form method="POST" action="index.php?tab=orders&vendor_id=<?= $activeVendorId ?>" class="p-3 rounded-4 border" style="background:#F8FAFF;">
+                            <input type="hidden" name="csrf_token" value="<?= h($token) ?>">
+                            <input type="hidden" name="action" value="update_order_status">
+                            <input type="hidden" name="order_id" id="odOrderId" value="">
+
+                            <div class="fw-bold small mb-2"><i class="bi bi-truck text-primary me-1"></i>Update Order &amp; Tracking</div>
+
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold mb-1">Order Status</label>
+                                <select name="status" id="odStatus" class="form-select form-select-sm rounded-3">
+                                    <?php foreach ($orderStatuses as $sk => $sm): ?>
+                                        <option value="<?= h($sk) ?>"><?= h($sm['label']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold mb-1">Courier Partner (Demo API)</label>
+                                <select name="courier_name" id="odCourier" class="form-select form-select-sm rounded-3">
+                                    <option value="">-- Select Courier --</option>
+                                    <option value="Delhivery Express (Demo API)">Delhivery Express (Demo API)</option>
+                                    <option value="BlueDart Air (Demo API)">BlueDart Air (Demo API)</option>
+                                    <option value="Shiprocket Surface (Demo API)">Shiprocket Surface (Demo API)</option>
+                                    <option value="Xpressbees Priority (Demo API)">Xpressbees Priority (Demo API)</option>
+                                    <option value="DTDC Standard (Demo API)">DTDC Standard (Demo API)</option>
+                                </select>
+                            </div>
+
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold mb-1">Tracking / AWB Number</label>
+                                <input type="text" name="tracking_number" id="odTracking" class="form-control form-control-sm rounded-3 font-monospace" placeholder="Auto-generated when Shipped">
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold mb-1">Shipment Note for Buyer</label>
+                                <input type="text" name="tracking_note" id="odNote" class="form-control form-control-sm rounded-3" placeholder="e.g. Dispatched from warehouse">
+                            </div>
+
+                            <button type="submit" class="btn btn-gv-primary w-100 py-2">
+                                <i class="bi bi-check2-circle me-1"></i>Save Order &amp; Tracking
+                            </button>
+                        </form>
+                    </div>
                 </div>
+
+                <script>
+                    window.addEventListener('DOMContentLoaded', function () {
+                        const drawerEl = document.getElementById('orderDetailDrawer');
+                        const odDrawer = drawerEl ? new bootstrap.Offcanvas(drawerEl) : null;
+                        const csrfTok  = <?= json_encode($token) ?>;
+                        const rows     = document.querySelectorAll('.order-list-row');
+                        const emptyEl  = document.getElementById('ordersEmptyFilter');
+                        let activeOrderFilter = 'all';
+
+                        function applyOrderFilters() {
+                            const q = (document.getElementById('orderListSearch')?.value || '').trim().toLowerCase();
+                            let shown = 0;
+                            rows.forEach((row) => {
+                                const matchText = !q || row.dataset.search.includes(q);
+                                let matchChip = true;
+                                if (activeOrderFilter === 'unopened')  matchChip = row.dataset.unopened === '1';
+                                if (activeOrderFilter === 'unshipped') matchChip = row.dataset.unshipped === '1';
+                                if (activeOrderFilter === 'shipped')   matchChip = row.dataset.shipped === '1';
+                                if (activeOrderFilter === 'delivered') matchChip = row.dataset.delivered === '1';
+                                const vis = matchText && matchChip;
+                                row.classList.toggle('d-none', !vis);
+                                if (vis) shown++;
+                            });
+                            emptyEl?.classList.toggle('d-none', shown > 0);
+                        }
+
+                        document.querySelectorAll('#orderFilterChips .filter-chip').forEach((chip) => {
+                            chip.addEventListener('click', () => {
+                                document.querySelectorAll('#orderFilterChips .filter-chip').forEach((c) => c.classList.remove('active'));
+                                chip.classList.add('active');
+                                activeOrderFilter = chip.dataset.ofilter;
+                                applyOrderFilters();
+                            });
+                        });
+                        document.getElementById('orderListSearch')?.addEventListener('input', applyOrderFilters);
+
+                        rows.forEach((row) => {
+                            row.addEventListener('click', () => {
+                                const ord = JSON.parse(row.dataset.order);
+                                document.getElementById('orderDrawerCode').textContent = ord.order_code;
+                                document.getElementById('orderDrawerDate').textContent = ord.created_at;
+                                const stEl = document.getElementById('orderDrawerStatusBadge');
+                                stEl.textContent = ord.status_label;
+                                stEl.style.background = ord.status_bg;
+                                stEl.style.color = ord.status_color;
+                                document.getElementById('orderDrawerTrackLink').href = ord.track_url;
+                                document.getElementById('orderDrawerBuyer').textContent = ord.buyer_name;
+                                document.getElementById('orderDrawerContact').textContent = ord.buyer_phone + (ord.buyer_email ? ' · ' + ord.buyer_email : '');
+                                document.getElementById('orderDrawerAddr').textContent = ord.full_address;
+                                document.getElementById('orderDrawerPay').textContent = ord.payment_method;
+                                document.getElementById('orderDrawerTotal').textContent = ord.total_formatted;
+
+                                const itemsEl = document.getElementById('orderDrawerItems');
+                                itemsEl.innerHTML = '';
+                                (ord.items || []).forEach((it) => {
+                                    const d = document.createElement('div');
+                                    d.className = 'small d-flex justify-content-between bg-light rounded-3 px-2.5 py-2';
+                                    d.innerHTML = `<div><strong>${it.qty}&times;</strong> ${it.name}${it.options ? `<div class="text-primary" style="font-size:0.72rem;">${it.options}</div>` : ''}</div><span class="fw-semibold">${it.total}</span>`;
+                                    itemsEl.appendChild(d);
+                                });
+
+                                document.getElementById('odOrderId').value  = ord.id;
+                                document.getElementById('odStatus').value   = ord.status;
+                                document.getElementById('odCourier').value  = ord.courier_name || '';
+                                document.getElementById('odTracking').value = ord.tracking_number || '';
+                                document.getElementById('odNote').value     = ord.tracking_note || '';
+                                odDrawer?.show();
+
+                                // Automatically mark unopened order as opened in DB + UI
+                                if (row.dataset.unopened === '1') {
+                                    row.dataset.unopened = '0';
+                                    row.style.background = '';
+                                    row.style.borderLeft = '';
+                                    row.querySelector('.unopened-pill')?.remove();
+
+                                    ['kpiUnopenedCount', 'chipUnopenedCount'].forEach((elId) => {
+                                        const el = document.getElementById(elId);
+                                        if (el) el.textContent = String(Math.max(0, Number(el.textContent || 0) - 1));
+                                    });
+
+                                    const fd = new FormData();
+                                    fd.append('csrf_token', csrfTok);
+                                    fd.append('action', 'mark_order_opened');
+                                    fd.append('order_id', String(ord.id));
+                                    fetch('index.php?tab=orders&vendor_id=<?= $activeVendorId ?>', { method: 'POST', body: fd }).catch(() => {});
+                                }
+                            });
+                        });
+                    });
+                </script>
             <?php endif; ?>
         <?php elseif ($tab === 'analytics'): ?>
             <?php if (!$canAnalytics): ?>
@@ -1626,16 +2447,54 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                     </div>
                 </div>
 
-                <div class="mb-3">
-                    <label class="studio-label"><i class="bi bi-images"></i>Extra Gallery Photos (Multiple)</label>
-                    <input type="file" name="gallery_files[]" class="form-control form-control-sm" accept="image/*" multiple>
-                    <div class="form-text" style="font-size:0.74rem;">Select multiple photos to show in the product gallery.</div>
+                <!-- Existing Gallery Photos & Videos (when editing) -->
+                <div class="mb-3 d-none" id="drawerExistingMediaWrap">
+                    <label class="studio-label"><i class="bi bi-collection-play-fill"></i>Current Gallery Photos &amp; Videos</label>
+                    <div id="drawerExistingMediaList" class="d-flex flex-wrap gap-2"></div>
+                    <div id="drawerDeleteMediaInputs"></div>
                 </div>
 
-                <div class="mb-3">
-                    <label class="studio-label"><i class="bi bi-camera-video-fill"></i>Product Video (MP4/WebM or YouTube Link)</label>
-                    <input type="file" name="video_file" class="form-control form-control-sm mb-2" accept="video/mp4,video/webm,video/ogg">
-                    <input type="url" name="video_url" class="form-control form-control-sm" placeholder="Or paste a YouTube / MP4 video URL">
+                <!-- Add Multiple Gallery Photos (Files + Multiple URLs) -->
+                <div class="mb-3 p-3 rounded-3 border" style="background:#FAFBFD;">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="studio-label mb-0"><i class="bi bi-images"></i>Add Multiple Photos</label>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" id="addGalleryUrlBtn">+ Photo URL</button>
+                    </div>
+                    <input type="file" name="gallery_files[]" id="drawerGalleryFiles" class="form-control form-control-sm mb-2" accept="image/*" multiple>
+                    <div id="drawerGalleryPreview" class="d-flex flex-wrap gap-2 mb-2"></div>
+                    <div id="drawerGalleryUrlsList" class="d-flex flex-column gap-1"></div>
+                    <div class="form-text" style="font-size:0.72rem;">Hold Ctrl/Cmd or tap multiple photos to upload a full product gallery.</div>
+                </div>
+
+                <!-- Add Multiple Product Videos (Files + Multiple YouTube/MP4 URLs) -->
+                <div class="mb-3 p-3 rounded-3 border" style="background:#FAFBFD;">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="studio-label mb-0"><i class="bi bi-camera-video-fill"></i>Add Multiple Videos</label>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" id="addVideoUrlBtn">+ Video URL</button>
+                    </div>
+                    <input type="file" name="video_files[]" class="form-control form-control-sm mb-2" accept="video/mp4,video/webm,video/ogg" multiple>
+                    <div id="drawerVideoUrlsList" class="d-flex flex-column gap-1">
+                        <input type="url" name="video_urls[]" class="form-control form-control-sm rounded-3" placeholder="Paste YouTube or MP4 video URL (optional)">
+                    </div>
+                    <div class="form-text" style="font-size:0.72rem;">Upload multiple MP4/WebM clips or add multiple YouTube/video links.</div>
+                </div>
+
+                <div class="mb-3 p-3 rounded-3 border" style="background:#F8FAFF;">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="studio-label mb-0"><i class="bi bi-sliders"></i>Product Options &amp; Variants</label>
+                    </div>
+                    <div class="d-flex flex-wrap gap-1 mb-2" id="optionPresetBar">
+                        <button type="button" class="btn btn-xs btn-light border rounded-pill px-2 py-0 small opt-preset-btn" data-name="Size" data-vals="S, M, L, XL">+ Size</button>
+                        <button type="button" class="btn btn-xs btn-light border rounded-pill px-2 py-0 small opt-preset-btn" data-name="Color" data-vals="Black, White, Blue">+ Color</button>
+                        <button type="button" class="btn btn-xs btn-light border rounded-pill px-2 py-0 small opt-preset-btn" data-name="Weight" data-vals="250g, 500g, 1kg">+ Weight</button>
+                        <button type="button" class="btn btn-xs btn-light border rounded-pill px-2 py-0 small opt-preset-btn" data-name="Material" data-vals="Cotton, Linen, Leather">+ Material</button>
+                        <button type="button" class="btn btn-xs btn-light border rounded-pill px-2 py-0 small opt-preset-btn" data-name="Storage" data-vals="64GB, 128GB, 256GB">+ Storage</button>
+                        <button type="button" class="btn btn-xs btn-light border rounded-pill px-2 py-0 small opt-preset-btn" data-name="Pack Size" data-vals="Single, Pack of 2, Pack of 4">+ Pack</button>
+                        <button type="button" class="btn btn-xs btn-light border rounded-pill px-2 py-0 small opt-preset-btn" data-name="Finish" data-vals="Matte, Glossy, Wood">+ Finish</button>
+                        <button type="button" class="btn btn-xs btn-outline-primary rounded-pill px-2 py-0 small opt-preset-btn" data-name="" data-vals="">+ Custom</button>
+                    </div>
+                    <div id="drawerOptionsList" class="d-flex flex-column gap-2"></div>
+                    <div class="form-text" style="font-size:0.71rem;">Separate choices with commas (e.g. <code>S, M, L, XL</code>). Works for any product type.</div>
                 </div>
 
                 <div class="mb-3 p-3 rounded-3 border" style="background:#FAFBFD;">
@@ -1665,8 +2524,22 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                 </div>
 
                 <div class="mb-4">
-                    <label class="studio-label"><i class="bi bi-card-text"></i>Description</label>
-                    <textarea name="description" id="drawerDescription" rows="3" class="form-control" placeholder="Tell buyers about materials, size, or what's included..."></textarea>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                        <label class="studio-label mb-0"><i class="bi bi-card-text"></i>Description</label>
+                        <div class="d-flex align-items-center gap-1">
+                            <select id="descToneSelect" class="form-select form-select-sm rounded-pill" style="width:auto;font-size:0.75rem;padding-top:3px;padding-bottom:3px;" aria-label="Description style">
+                                <option value="balanced">Balanced</option>
+                                <option value="short">Short &amp; Crisp</option>
+                                <option value="bullets">Key Highlights</option>
+                                <option value="friendly">Warm &amp; Friendly</option>
+                            </select>
+                            <button type="button" id="autoGenDescBtn" class="btn btn-sm rounded-pill fw-semibold d-inline-flex align-items-center gap-1" style="background:#EEF4FF;color:#003B95;border:1px solid #BFD4FF;font-size:0.75rem;">
+                                <i class="bi bi-pencil-square"></i><span>Auto-Generate</span>
+                            </button>
+                        </div>
+                    </div>
+                    <textarea name="description" id="drawerDescription" rows="5" class="form-control" placeholder="Tell buyers about materials, size, or what's included — or click Auto-Generate above!"></textarea>
+                    <div id="descGenFeedback" class="form-text mt-1" style="font-size:0.73rem;">Tip: Enter a Product Name &amp; Category first, then click Auto-Generate. Click again for another variation.</div>
                 </div>
 
                 <button type="submit" class="btn btn-gv-primary w-100 py-2" id="drawerSubmitBtn">
@@ -1895,6 +2768,23 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
         realPriceInput?.addEventListener('input', updatePricePreview);
         offerPriceInput?.addEventListener('input', updatePricePreview);
 
+        const drawerOptionsList = document.getElementById('drawerOptionsList');
+        function addOptionRow(name = '', values = '') {
+            if (!drawerOptionsList) return;
+            const row = document.createElement('div');
+            row.className = 'd-flex gap-1 align-items-center option-row';
+            row.innerHTML = `
+                <input type="text" name="option_names[]" class="form-control form-control-sm rounded-3" style="max-width: 112px;" placeholder="e.g. Size" value="${String(name).replace(/"/g, '&quot;')}">
+                <input type="text" name="option_values[]" class="form-control form-control-sm rounded-3 flex-grow-1" placeholder="S, M, L, XL" value="${String(values).replace(/"/g, '&quot;')}">
+                <button type="button" class="btn btn-sm btn-outline-danger rounded-circle flex-shrink-0" style="width:28px;height:28px;padding:0;" title="Remove">&times;</button>
+            `;
+            row.querySelector('button').addEventListener('click', () => row.remove());
+            drawerOptionsList.appendChild(row);
+        }
+        document.querySelectorAll('.opt-preset-btn').forEach((btn) => {
+            btn.addEventListener('click', () => addOptionRow(btn.dataset.name || '', btn.dataset.vals || ''));
+        });
+
         function openAddDrawer() {
             document.getElementById('productDrawerTitle').textContent = 'Add New Product';
             document.getElementById('drawerSubmitBtn').innerHTML = '<i class="bi bi-plus-lg me-1"></i>Publish Product';
@@ -1902,8 +2792,11 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
             document.getElementById('drawerProductId').value = '0';
             document.getElementById('drawerIsFeatured').checked = false;
             document.getElementById('drawerIsNewArrival').checked = true;
+            if (drawerOptionsList) drawerOptionsList.innerHTML = '';
+            resetDrawerMediaUI([]);
             setDrawerPhoto('');
             updatePricePreview();
+            resetDescGenUI();
             drawer?.show();
         }
 
@@ -1924,15 +2817,404 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
                 document.getElementById('drawerStock').value = p.stock;
                 document.getElementById('drawerIsFeatured').checked = Boolean(p.is_featured);
                 document.getElementById('drawerIsNewArrival').checked = Boolean(p.is_new_arrival);
+                if (drawerOptionsList) {
+                    drawerOptionsList.innerHTML = '';
+                    if (Array.isArray(p.options)) {
+                        p.options.forEach((o) => {
+                            if (o && o.name && Array.isArray(o.values)) {
+                                addOptionRow(o.name, o.values.join(', '));
+                            }
+                        });
+                    }
+                }
                 document.getElementById('drawerBadge').value = p.badge ?? '';
                 document.getElementById('drawerBadgeType').value = p.badge_type || 'accent';
                 document.getElementById('drawerImageUrl').value = /^https?:\/\//i.test(p.image_path) ? p.image_path : '';
                 document.getElementById('drawerDescription').value = p.description ?? '';
                 drawerImgInput.value = '';
+                resetDrawerMediaUI(Array.isArray(p.media) ? p.media : []);
                 setDrawerPhoto(p.preview_url);
                 updatePricePreview();
+                resetDescGenUI();
                 drawer?.show();
             });
+        });
+
+        // Multi-Photo & Multi-Video Drawer Controls
+        const existingMediaWrap   = document.getElementById('drawerExistingMediaWrap');
+        const existingMediaList   = document.getElementById('drawerExistingMediaList');
+        const deleteMediaInputs   = document.getElementById('drawerDeleteMediaInputs');
+        const galleryFilesInput   = document.getElementById('drawerGalleryFiles');
+        const galleryPreviewEl    = document.getElementById('drawerGalleryPreview');
+        const galleryUrlsList     = document.getElementById('drawerGalleryUrlsList');
+        const videoUrlsList       = document.getElementById('drawerVideoUrlsList');
+
+        function resetDrawerMediaUI(mediaArr) {
+            if (galleryPreviewEl) galleryPreviewEl.innerHTML = '';
+            if (galleryUrlsList) galleryUrlsList.innerHTML = '';
+            if (deleteMediaInputs) deleteMediaInputs.innerHTML = '';
+            if (videoUrlsList) {
+                videoUrlsList.innerHTML = '<input type="url" name="video_urls[]" class="form-control form-control-sm rounded-3" placeholder="Paste YouTube or MP4 video URL (optional)">';
+            }
+            if (!existingMediaWrap || !existingMediaList) return;
+            existingMediaList.innerHTML = '';
+            if (!mediaArr || mediaArr.length === 0) {
+                existingMediaWrap.classList.add('d-none');
+                return;
+            }
+            existingMediaWrap.classList.remove('d-none');
+            mediaArr.forEach((m) => {
+                const tile = document.createElement('div');
+                tile.className = 'position-relative rounded-3 overflow-hidden border';
+                tile.style.cssText = 'width:66px;height:66px;background:#0F172A;';
+                if (m.media_type === 'video') {
+                    tile.innerHTML = '<div class="w-100 h-100 d-flex flex-column align-items-center justify-content-center text-white" style="font-size:0.62rem;"><i class="bi bi-play-circle-fill fs-5 text-warning"></i><span>VIDEO</span></div>';
+                } else {
+                    tile.innerHTML = `<img src="${m.preview_url}" alt="" style="width:100%;height:100%;object-fit:cover;">`;
+                }
+                const rmBtn = document.createElement('button');
+                rmBtn.type = 'button';
+                rmBtn.className = 'btn btn-danger position-absolute top-0 end-0 p-0 d-flex align-items-center justify-content-center';
+                rmBtn.style.cssText = 'width:20px;height:20px;font-size:0.7rem;border-radius:0 0 0 8px;';
+                rmBtn.innerHTML = '&times;';
+                rmBtn.title = 'Remove media';
+                rmBtn.addEventListener('click', () => {
+                    const hid = document.createElement('input');
+                    hid.type = 'hidden';
+                    hid.name = 'delete_media_ids[]';
+                    hid.value = m.id;
+                    deleteMediaInputs.appendChild(hid);
+                    tile.remove();
+                    if (!existingMediaList.children.length) existingMediaWrap.classList.add('d-none');
+                });
+                tile.appendChild(rmBtn);
+                existingMediaList.appendChild(tile);
+            });
+        }
+
+        galleryFilesInput?.addEventListener('change', () => {
+            if (!galleryPreviewEl) return;
+            galleryPreviewEl.innerHTML = '';
+            Array.from(galleryFilesInput.files || []).forEach((file) => {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const img = document.createElement('img');
+                    img.src = ev.target.result;
+                    img.className = 'rounded-3 border object-fit-cover';
+                    img.style.cssText = 'width:56px;height:56px;';
+                    galleryPreviewEl.appendChild(img);
+                };
+                reader.readAsDataURL(file);
+            });
+        });
+
+        document.getElementById('addGalleryUrlBtn')?.addEventListener('click', () => {
+            if (!galleryUrlsList) return;
+            const wrap = document.createElement('div');
+            wrap.className = 'd-flex gap-1 align-items-center';
+            wrap.innerHTML = '<input type="url" name="gallery_urls[]" class="form-control form-control-sm rounded-3" placeholder="https://... extra photo URL"><button type="button" class="btn btn-sm btn-outline-danger rounded-circle" style="width:26px;height:26px;padding:0;">&times;</button>';
+            wrap.querySelector('button').addEventListener('click', () => wrap.remove());
+            galleryUrlsList.appendChild(wrap);
+        });
+
+        document.getElementById('addVideoUrlBtn')?.addEventListener('click', () => {
+            if (!videoUrlsList) return;
+            const wrap = document.createElement('div');
+            wrap.className = 'd-flex gap-1 align-items-center';
+            wrap.innerHTML = '<input type="url" name="video_urls[]" class="form-control form-control-sm rounded-3" placeholder="Paste another YouTube or MP4 URL"><button type="button" class="btn btn-sm btn-outline-danger rounded-circle" style="width:26px;height:26px;padding:0;">&times;</button>';
+            wrap.querySelector('button').addEventListener('click', () => wrap.remove());
+            videoUrlsList.appendChild(wrap);
+        });
+
+        // 2b. Smart Category-Aware Auto-Generate Product Description
+        const STORE_DESC_CTX = {
+            name: <?= json_encode($vendor['name'] ?? 'our store') ?>,
+            shipping: <?= json_encode(trim((string)($vendor['shipping_note'] ?? ''))) ?>,
+            returns: <?= json_encode(trim((string)($vendor['return_policy'] ?? ''))) ?>
+        };
+        const autoGenDescBtn   = document.getElementById('autoGenDescBtn');
+        const descToneSelect   = document.getElementById('descToneSelect');
+        const drawerDescEl     = document.getElementById('drawerDescription');
+        const descGenFeedback  = document.getElementById('descGenFeedback');
+        const DEFAULT_DESC_TIP = 'Tip: Enter a Product Name & Category first, then click Auto-Generate. Click again for another variation.';
+        let descGenVariantIdx  = 0;
+
+        function resetDescGenUI() {
+            descGenVariantIdx = 0;
+            if (autoGenDescBtn) {
+                autoGenDescBtn.innerHTML = '<i class="bi bi-pencil-square"></i><span>Auto-Generate</span>';
+            }
+            if (descGenFeedback) {
+                descGenFeedback.textContent = DEFAULT_DESC_TIP;
+                descGenFeedback.style.color = '';
+            }
+        }
+
+        function detectProductFamily(name, category) {
+            const hay = `${name} ${category}`.toLowerCase();
+            if (/\b(hoodie|tee|t-shirt|shirt|jacket|dress|kurta|saree|jeans|pant|trouser|denim|sweater|wear|clothing|apparel|fashion|fleece|sweatshirt|cap|beanie)\b/.test(hay)) return 'apparel';
+            if (/\b(shoe|sneaker|boot|sandal|loafer|slipper|heel|footwear|runner|slide)\b/.test(hay)) return 'footwear';
+            if (/\b(coffee|tea|roast|bean|spice|honey|snack|cake|bakery|chocolate|cookie|jam|pickle|food|drink|beverage|organic|matcha|brew)\b/.test(hay)) return 'food';
+            if (/\b(headphone|earbud|speaker|charger|cable|watch|laptop|phone|gadget|tech|lamp|mouse|keyboard|camera|audio|powerbank|electronic)\b/.test(hay)) return 'electronics';
+            if (/\b(desk|chair|table|mug|cup|ceramic|vase|cushion|pillow|bedsheet|towel|decor|kitchen|home|workspace|candle|organizer|planter|rug)\b/.test(hay)) return 'home';
+            if (/\b(serum|cream|oil|soap|perfume|fragrance|lipstick|skincare|hair|beauty|wellness|lotion|balm|cleanser)\b/.test(hay)) return 'beauty';
+            if (/\b(bag|backpack|tote|wallet|purse|pouch|belt|jewelry|ring|necklace|bracelet|sunglasses|accessor)\b/.test(hay)) return 'bags';
+            return 'general';
+        }
+
+        function collectDrawerOptions() {
+            if (!drawerOptionsList) return [];
+            const opts = [];
+            drawerOptionsList.querySelectorAll('.option-row').forEach((row) => {
+                const n = row.querySelector('input[name="option_names[]"]')?.value.trim() || '';
+                const v = row.querySelector('input[name="option_values[]"]')?.value.trim() || '';
+                if (n && v) {
+                    const cleanVals = v.split(',').map((s) => s.trim()).filter(Boolean);
+                    if (cleanVals.length) opts.push({ name: n, values: cleanVals });
+                }
+            });
+            return opts;
+        }
+
+        function formatOptionPhrase(opts) {
+            if (!opts.length) return '';
+            const parts = opts.map((o) => `${o.name} (${o.values.join(', ')})`);
+            if (parts.length === 1) return parts[0];
+            return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+        }
+
+        function buildProductDescription(variantIdx) {
+            const nameEl = document.getElementById('drawerName');
+            const name = (nameEl?.value || '').trim();
+            const category = (document.getElementById('drawerCategory')?.value || '').trim();
+            const badge = (document.getElementById('drawerBadge')?.value || '').trim();
+            const stockRaw = document.getElementById('drawerStock')?.value || '';
+            const stock = parseInt(stockRaw, 10);
+            const realPrice = parseFloat(realPriceInput?.value || '');
+            const offerPrice = parseFloat(offerPriceInput?.value || '');
+            const tone = descToneSelect?.value || 'balanced';
+            const opts = collectDrawerOptions();
+            const optPhrase = formatOptionPhrase(opts);
+            const storeName = STORE_DESC_CTX.name || 'our store';
+            const family = detectProductFamily(name, category);
+
+            const hasOffer = !isNaN(realPrice) && realPrice > 0 && !isNaN(offerPrice) && offerPrice > 0 && offerPrice < realPrice;
+            const saveAmt = hasOffer ? Math.round(realPrice - offerPrice) : 0;
+            const savePct = hasOffer ? Math.round(((realPrice - offerPrice) / realPrice) * 100) : 0;
+            const cleanBadge = badge && !/^-\d+%$/i.test(badge) ? badge : '';
+
+            const familyCopy = {
+                apparel: {
+                    hooks: [
+                        `Designed for all-day comfort and effortless layering, ${name} brings together breathable feel and clean everyday styling.`,
+                        `Upgrade your rotation with ${name} — crafted for a relaxed, flattering drape that transitions smoothly from casual days to evenings out.`,
+                        `Thoughtfully tailored for daily wear, ${name} pairs soft-touch fabric with durable stitching that holds its shape wash after wash.`
+                    ],
+                    details: [
+                        `Finished with neat seams and a comfortable fit that pairs effortlessly with your wardrobe staples.`,
+                        `Lightweight yet structured enough for year-round wear without sacrificing comfort.`,
+                        `Made to stay soft, colorfast, and easy to care for in your everyday routine.`
+                    ],
+                    bulletPerks: [
+                        `Soft, breathable fabric engineered for comfortable all-day wear`,
+                        `Reinforced stitching and neat finishing built to last`
+                    ]
+                },
+                footwear: {
+                    hooks: [
+                        `Step into reliable cushioning and versatile style with ${name}, built to keep your feet comfortable from morning to night.`,
+                        `Made for movement and clean everyday outfits, ${name} balances supportive soles with a sleek, modern silhouette.`,
+                        `${name} combines steady traction, cushioned support, and lightweight construction for effortless daily miles.`
+                    ],
+                    details: [
+                        `Features a supportive footbed and grippy outsole designed for confident indoor and outdoor traction.`,
+                        `Breathable upper lining helps reduce fatigue during long commutes or weekend outings.`,
+                        `Easy to pair with casual wear, denim, or travel outfits.`
+                    ],
+                    bulletPerks: [
+                        `Cushioned insole and supportive arch for all-day comfort`,
+                        `Durable, high-traction outsole suited for everyday surfaces`
+                    ]
+                },
+                food: {
+                    hooks: [
+                        `Freshly packed for rich aroma and authentic flavor, ${name} brings small-batch quality straight to your kitchen.`,
+                        `Sourced with care and sealed for freshness, ${name} delivers balanced taste in every serving.`,
+                        `Treat your pantry to ${name} — crafted in clean batches to preserve natural flavor, aroma, and texture.`
+                    ],
+                    details: [
+                        `Hygienically packed to lock in freshness from our kitchen to yours, with no unnecessary fillers.`,
+                        `Ideal for daily enjoyment, sharing with family, or gifting to fellow flavor lovers.`,
+                        `Easy to prepare and store in a cool, dry place for lasting freshness.`
+                    ],
+                    bulletPerks: [
+                        `Carefully sourced ingredients packed fresh for rich aroma and taste`,
+                        `Sealed, food-safe packaging to preserve freshness until the last serving`
+                    ]
+                },
+                electronics: {
+                    hooks: [
+                        `Built for dependable everyday performance, ${name} combines practical features with a clean, compact form factor.`,
+                        `Simplify your daily setup with ${name} — engineered for smooth operation, sturdy build quality, and clutter-free convenience.`,
+                        `${name} delivers reliable performance right out of the box, making it a smart pick for work, home, or travel.`
+                    ],
+                    details: [
+                        `Tested for consistent performance and designed with user-friendly controls that anyone can set up in minutes.`,
+                        `Durable outer casing protects internal components during daily commutes and desk use.`,
+                        `A practical upgrade backed by attentive support from ${storeName}.`
+                    ],
+                    bulletPerks: [
+                        `Plug-and-play simplicity paired with dependable everyday performance`,
+                        `Sturdy, compact build made for home desks and travel kits alike`
+                    ]
+                },
+                home: {
+                    hooks: [
+                        `Bring warmth and everyday function into your space with ${name}, crafted to blend seamlessly into modern interiors.`,
+                        `Designed to make your daily space feel more organized and inviting, ${name} pairs clean aesthetics with durable utility.`,
+                        `${name} adds a refined, practical touch to any room or desk while standing up to regular everyday use.`
+                    ],
+                    details: [
+                        `Crafted with attention to finish and proportion so it looks great on display and works hard every day.`,
+                        `Easy to wipe clean and maintain, making it suitable for busy homes and workspaces.`,
+                        `A thoughtful choice for refreshing your own space or gifting for housewarmings.`
+                    ],
+                    bulletPerks: [
+                        `Clean, versatile aesthetic that complements modern home and desk setups`,
+                        `Durable materials designed for long-lasting daily utility`
+                    ]
+                },
+                beauty: {
+                    hooks: [
+                        `Crafted for gentle, effective daily care, ${name} helps keep your routine simple, refreshing, and dependable.`,
+                        `Elevate your self-care ritual with ${name}, formulated for a smooth application and pleasant everyday finish.`,
+                        `Made with mindful care, ${name} offers a lightweight, non-fussy addition to your daily grooming or skincare lineup.`
+                    ],
+                    details: [
+                        `Designed for comfortable everyday application without feeling heavy or sticky.`,
+                        `Packed in travel-friendly packaging that fits neatly on your vanity or in your daily carry bag.`,
+                        `Suitable for gifting or upgrading your personal care essentials.`
+                    ],
+                    bulletPerks: [
+                        `Gentle, easy-to-apply formula suited for regular daily routines`,
+                        `Leak-resistant, travel-ready packaging for home or on-the-go use`
+                    ]
+                },
+                bags: {
+                    hooks: [
+                        `Built to carry your daily essentials with ease, ${name} blends organized storage with a clean, timeless look.`,
+                        `Whether heading to work, campus, or a weekend trip, ${name} keeps everything neatly within reach without bulk.`,
+                        `${name} pairs sturdy hardware and thoughtful finishing with everyday versatility you can count on.`
+                    ],
+                    details: [
+                        `Crafted with durable stitching and smooth closures for reliable day-in, day-out carry.`,
+                        `Lightweight profile makes it comfortable to carry while still holding your everyday must-haves.`,
+                        `Pairs effortlessly with both casual and smart outfits.`
+                    ],
+                    bulletPerks: [
+                        `Smart, everyday organization with sturdy stitching and smooth hardware`,
+                        `Lightweight yet durable construction for daily commutes or weekend carry`
+                    ]
+                },
+                general: {
+                    hooks: [
+                        `Meet ${name} — thoughtfully put together by ${storeName} for reliable everyday quality and great value.`,
+                        `Designed for practical daily use, ${name} delivers clean finishing, dependable durability, and a fuss-free experience.`,
+                        `${name}${category ? ` from our ${category} collection` : ''} brings dependable craftsmanship and everyday convenience together in one essential pick.`
+                    ],
+                    details: [
+                        `Carefully inspected before dispatch so it arrives ready to use or gift right out of the box.`,
+                        `Made with quality materials chosen to hold up well under regular use.`,
+                        `A versatile, reliable choice backed by responsive customer support from ${storeName}.`
+                    ],
+                    bulletPerks: [
+                        `Reliable build and clean finishing checked prior to dispatch`,
+                        `Practical everyday design suited for personal use or gifting`
+                    ]
+                }
+            };
+
+            const bank = familyCopy[family] || familyCopy.general;
+            const hook = bank.hooks[variantIdx % bank.hooks.length];
+            const detail = bank.details[(variantIdx + 1) % bank.details.length];
+            const badgeLine = cleanBadge ? `Highlighted as a ${cleanBadge} pick at ${storeName}. ` : '';
+            const optSentence = optPhrase ? `Available options: ${optPhrase}. ` : '';
+            const offerSentence = hasOffer
+                ? `Special offer: get it now for ₹${offerPrice.toLocaleString('en-IN')} instead of ₹${realPrice.toLocaleString('en-IN')} (${savePct}% off — save ₹${saveAmt.toLocaleString('en-IN')}). `
+                : '';
+            const stockSentence = !isNaN(stock) && stock > 0 && stock <= 8
+                ? `Limited stock available (${stock} left). `
+                : '';
+            const assuranceParts = [STORE_DESC_CTX.shipping, STORE_DESC_CTX.returns].filter(Boolean);
+            const assuranceLine = assuranceParts.length
+                ? assuranceParts.join(' · ') + '.'
+                : `Dispatched with care by ${storeName}.`;
+
+            if (tone === 'short') {
+                const shortCore = [hook, optSentence.trim(), offerSentence.trim() || detail].filter(Boolean).join(' ');
+                return shortCore.trim();
+            }
+
+            if (tone === 'bullets') {
+                const bullets = [
+                    `• ${bank.bulletPerks[0]}`,
+                    `• ${bank.bulletPerks[1]}`
+                ];
+                if (category) bullets.push(`• Category: ${category}${cleanBadge ? ` (${cleanBadge})` : ''}`);
+                if (optPhrase) bullets.push(`• Available choices: ${optPhrase}`);
+                if (hasOffer) {
+                    bullets.push(`• Offer price: ₹${offerPrice.toLocaleString('en-IN')} (MRP ₹${realPrice.toLocaleString('en-IN')} — Save ${savePct}%)`);
+                }
+                bullets.push(`• ${assuranceLine}`);
+                return `${hook}\n\n${bullets.join('\n')}`;
+            }
+
+            if (tone === 'friendly') {
+                const opener = [
+                    `Looking for a dependable ${category ? category.toLowerCase() + ' find' : 'everyday essential'}? You'll love ${name} from ${storeName}!`,
+                    `Say hello to ${name} — one of our favorite${category ? ' ' + category.toLowerCase() : ''} picks designed to make your day easier.`,
+                    `We picked ${name} for shoppers who appreciate quality that feels great from day one.`
+                ][variantIdx % 3];
+                const body = `${detail} ${optSentence}${stockSentence}`.trim();
+                const closer = `${offerSentence}${assuranceLine}`.trim();
+                return [opener, body, closer].filter(Boolean).join('\n\n');
+            }
+
+            // Default: 'balanced'
+            const para1 = `${badgeLine}${hook}`.trim();
+            const para2 = [detail, optSentence.trim(), offerSentence.trim(), stockSentence.trim(), assuranceLine].filter(Boolean).join(' ');
+            return `${para1}\n\n${para2}`.trim();
+        }
+
+        autoGenDescBtn?.addEventListener('click', () => {
+            const nameEl = document.getElementById('drawerName');
+            const name = (nameEl?.value || '').trim();
+            if (!name) {
+                nameEl?.focus();
+                if (descGenFeedback) {
+                    descGenFeedback.textContent = 'Please enter a Product Name first so we can write a matching description.';
+                    descGenFeedback.style.color = '#D97706';
+                }
+                return;
+            }
+            const generated = buildProductDescription(descGenVariantIdx);
+            if (drawerDescEl) {
+                drawerDescEl.value = generated;
+                drawerDescEl.focus();
+            }
+            descGenVariantIdx += 1;
+            autoGenDescBtn.innerHTML = '<i class="bi bi-arrow-repeat"></i><span>Try Another</span>';
+            if (descGenFeedback) {
+                descGenFeedback.textContent = 'Description generated — feel free to tweak any details before saving.';
+                descGenFeedback.style.color = '#0F766E';
+            }
+        });
+
+        descToneSelect?.addEventListener('change', () => {
+            const name = (document.getElementById('drawerName')?.value || '').trim();
+            if (name && descGenVariantIdx > 0 && drawerDescEl) {
+                drawerDescEl.value = buildProductDescription(descGenVariantIdx - 1);
+            }
         });
 
         // 3. Products Grid Search & Category Filter
@@ -1957,6 +3239,185 @@ $currCover = assetUrl($vendor['banner_path'] ?? null, '../');
             query = e.target.value.trim().toLowerCase();
             filterAdminProducts();
         });
+
+        // 4. Drag & Drop Storefront Layout Builder (Offers Banner Placement)
+        const sortableList = document.getElementById('layoutSortableList');
+        const layoutOrderInput = document.getElementById('layoutOrderInput');
+        let draggedBlock = null;
+
+        function syncLayoutOrderInput() {
+            if (!sortableList || !layoutOrderInput) return;
+            const keys = Array.from(sortableList.querySelectorAll('.layout-drag-item')).map((el) => el.dataset.block);
+            layoutOrderInput.value = keys.join(',');
+            showSaveDock();
+        }
+
+        if (sortableList) {
+            sortableList.querySelectorAll('.layout-drag-item').forEach((item) => {
+                item.addEventListener('dragstart', () => {
+                    draggedBlock = item;
+                    item.style.opacity = '0.5';
+                });
+                item.addEventListener('dragend', () => {
+                    item.style.opacity = '1';
+                    draggedBlock = null;
+                    syncLayoutOrderInput();
+                });
+                item.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    if (!draggedBlock || draggedBlock === item) return;
+                    const rect = item.getBoundingClientRect();
+                    const after = (e.clientY - rect.top) > (rect.height / 2);
+                    if (after) {
+                        item.parentNode.insertBefore(draggedBlock, item.nextSibling);
+                    } else {
+                        item.parentNode.insertBefore(draggedBlock, item);
+                    }
+                });
+                item.querySelector('.move-block-up')?.addEventListener('click', () => {
+                    if (item.previousElementSibling) {
+                        sortableList.insertBefore(item, item.previousElementSibling);
+                        syncLayoutOrderInput();
+                    }
+                });
+                item.querySelector('.move-block-down')?.addEventListener('click', () => {
+                    if (item.nextElementSibling) {
+                        sortableList.insertBefore(item.nextElementSibling, item);
+                        syncLayoutOrderInput();
+                    }
+                });
+            });
+        }
+    </script>
+
+    <!-- SHAREABLE MARKETING QR CODE MODAL (Unique Per Seller) -->
+    <div class="modal fade" id="storeQrModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 24px;">
+                <div class="modal-header border-0 pb-0">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0"><i class="bi bi-qr-code-scan text-primary me-2"></i>Your Store Marketing QR</h5>
+                        <div class="small text-muted">Scan to open <?= h($vendor['name']) ?> directly</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center pt-3">
+                    <div class="p-4 rounded-4 border d-inline-block mb-3 bg-white shadow-sm">
+                        <div id="sellerQrCodeBox" class="d-flex justify-content-center"></div>
+                        <div class="fw-bold small mt-3 text-dark"><?= h($vendor['name']) ?></div>
+                        <div class="font-monospace text-primary" style="font-size:0.75rem;"><?= h($vendor['subdomain']) ?>.smartb.in</div>
+                    </div>
+
+                    <div class="input-group input-group-sm mb-3">
+                        <input type="text" id="shareStoreUrlInput" class="form-control rounded-start-pill px-3 bg-light font-monospace" readonly value="<?= h($shareStoreUrl) ?>">
+                        <button type="button" id="copyStoreUrlBtn" class="btn btn-outline-primary rounded-end-pill px-3 fw-semibold">
+                            <i class="bi bi-clipboard me-1"></i>Copy
+                        </button>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 justify-content-center">
+                        <button type="button" id="downloadQrPosterBtn" class="btn btn-gv-primary px-4">
+                            <i class="bi bi-download me-1"></i>Download Printable QR Poster (PNG)
+                        </button>
+                        <a href="https://wa.me/?text=<?= urlencode('Shop online at ' . $vendor['name'] . ': ' . $shareStoreUrl) ?>"
+                           target="_blank" rel="noopener" class="btn btn-success rounded-pill px-3 fw-semibold">
+                            <i class="bi bi-whatsapp me-1"></i>Share on WhatsApp
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <script>
+        (function () {
+            const storeUrl   = <?= json_encode($shareStoreUrl, JSON_UNESCAPED_SLASHES) ?>;
+            const storeName  = <?= json_encode($vendor['name'] ?? 'My Store') ?>;
+            const storeSub   = <?= json_encode(($vendor['subdomain'] ?? 'store') . '.smartb.in') ?>;
+            const brandColor = <?= json_encode($vendor['theme_primary'] ?: '#003B95') ?>;
+            const qrBox      = document.getElementById('sellerQrCodeBox');
+            let qrGenerated  = false;
+
+            document.getElementById('storeQrModal')?.addEventListener('shown.bs.modal', () => {
+                if (qrGenerated || !qrBox || typeof QRCode === 'undefined') return;
+                qrBox.innerHTML = '';
+                new QRCode(qrBox, {
+                    text: storeUrl,
+                    width: 210,
+                    height: 210,
+                    colorDark: '#07193A',
+                    colorLight: '#FFFFFF',
+                    correctLevel: QRCode.CorrectLevel.H,
+                });
+                qrGenerated = true;
+            });
+
+            document.getElementById('copyStoreUrlBtn')?.addEventListener('click', async function () {
+                try {
+                    await navigator.clipboard.writeText(storeUrl);
+                    this.innerHTML = '<i class="bi bi-check2 me-1"></i>Copied!';
+                    setTimeout(() => { this.innerHTML = '<i class="bi bi-clipboard me-1"></i>Copy'; }, 1600);
+                } catch {
+                    document.getElementById('shareStoreUrlInput')?.select();
+                    document.execCommand('copy');
+                }
+            });
+
+            document.getElementById('downloadQrPosterBtn')?.addEventListener('click', () => {
+                const qrCanvas = qrBox?.querySelector('canvas');
+                const qrImg    = qrBox?.querySelector('img');
+                const srcEl    = qrCanvas || qrImg;
+                if (!srcEl) return;
+
+                const poster = document.createElement('canvas');
+                poster.width = 760;
+                poster.height = 960;
+                const ctx = poster.getContext('2d');
+
+                // Crisp printable marketing poster background
+                ctx.fillStyle = '#F4F7FC';
+                ctx.fillRect(0, 0, poster.width, poster.height);
+
+                // Top brand header band
+                ctx.fillStyle = brandColor;
+                ctx.fillRect(0, 0, poster.width, 190);
+
+                ctx.fillStyle = '#FFFFFF';
+                ctx.font = 'bold 42px "Plus Jakarta Sans", Arial, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(storeName, poster.width / 2, 100);
+
+                ctx.font = '600 22px Inter, Arial, sans-serif';
+                ctx.fillStyle = 'rgba(255,255,255,0.88)';
+                ctx.fillText('SCAN TO SHOP OUR ONLINE STORE', poster.width / 2, 148);
+
+                // White QR frame card
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.roundRect(130, 235, 500, 500, 32);
+                ctx.fill();
+                ctx.strokeStyle = '#DCE5F4';
+                ctx.lineWidth = 4;
+                ctx.stroke();
+
+                ctx.drawImage(srcEl, 180, 285, 400, 400);
+
+                // Footer store link & SmartB badge
+                ctx.fillStyle = '#07193A';
+                ctx.font = 'bold 28px monospace';
+                ctx.fillText(storeSub, poster.width / 2, 815);
+
+                ctx.fillStyle = '#64748B';
+                ctx.font = '500 20px Inter, Arial, sans-serif';
+                ctx.fillText('Powered by SmartB Multi-Vendor Platform', poster.width / 2, 875);
+
+                const link = document.createElement('a');
+                link.download = (<?= json_encode($vendor['subdomain'] ?? 'store') ?>) + '-qr-poster.png';
+                link.href = poster.toDataURL('image/png');
+                link.click();
+            });
+        })();
     </script>
 </body>
 </html>

@@ -239,6 +239,38 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
             font-weight: 700;
             box-shadow: 0 2px 6px rgba(0, 59, 149, 0.08);
         }
+        .pdp-opt-btn {
+            border: 1.5px solid var(--gv-border);
+            background: #FFFFFF;
+            color: var(--gv-indigo);
+            border-radius: 999px;
+            padding: 0.34rem 0.85rem;
+            font-size: 0.8rem;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .pdp-opt-btn:hover {
+            border-color: var(--gv-blue);
+            color: var(--gv-blue);
+        }
+        .pdp-opt-btn.active {
+            background: var(--gv-blue);
+            border-color: var(--gv-blue);
+            color: #FFFFFF;
+            box-shadow: 0 4px 12px rgba(var(--gv-primary-rgb), 0.25);
+        }
+        .pdp-swatch-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            border: 1px solid rgba(0, 0, 0, 0.18);
+            display: inline-block;
+            flex-shrink: 0;
+        }
     </style>
 </head>
 <body>
@@ -345,10 +377,55 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
                     </div>
 
                     <!-- Stock Indicator -->
-                    <div class="small fw-semibold mb-4 <?= (int)$product['stock'] > 0 ? 'text-success' : 'text-danger' ?>">
+                    <div class="small fw-semibold mb-3 <?= (int)$product['stock'] > 0 ? 'text-success' : 'text-danger' ?>">
                         <i class="bi <?= (int)$product['stock'] > 0 ? 'bi-check-circle-fill' : 'bi-x-circle-fill' ?> me-1"></i>
                         <?= (int)$product['stock'] > 0 ? (int)$product['stock'] . ' in stock — ready to ship' : 'Currently out of stock' ?>
                     </div>
+
+                    <?php
+                    $productOptions = !empty($product['options_json']) ? (json_decode($product['options_json'], true) ?: []) : [];
+                    $colorHexMap = [
+                        'black' => '#111827', 'jet black' => '#111827', 'matte black' => '#1F2937', 'obsidian black' => '#0F172A', 'triple black' => '#111827', 'classic black' => '#111827',
+                        'white' => '#F8FAFC', 'off-white' => '#F5F5F0', 'chalk white' => '#F8FAFC', 'warm cream' => '#FEF3C7',
+                        'crimson' => '#9F1239', 'crimson suede' => '#9F1239', 'burgundy' => '#881337', 'red' => '#DC2626',
+                        'blue' => '#003B95', 'royal blue' => '#003B95', 'midnight blue' => '#1E3A8A',
+                        'grey' => '#6B7280', 'washed charcoal' => '#374151', 'silver' => '#CBD5E1', 'nordic silver' => '#CBD5E1', 'brushed steel' => '#94A3B8',
+                        'green' => '#15803D', 'olive green' => '#4D7C0F', 'olive drab' => '#4D7C0F',
+                        'sand' => '#D6C7B2', 'warm sand' => '#D6C7B2', 'tan leather' => '#B45309', 'natural oak' => '#C89F72', 'american walnut' => '#5C4033',
+                    ];
+                    if (!empty($productOptions)):
+                    ?>
+                        <!-- Interactive Product Options / Variants -->
+                        <div class="mb-4 pt-2 border-top" id="pdpOptionsContainer">
+                            <?php foreach ($productOptions as $gIdx => $grp):
+                                $gName = trim((string)($grp['name'] ?? ''));
+                                $gVals = is_array($grp['values'] ?? null) ? $grp['values'] : [];
+                                if ($gName === '' || empty($gVals)) continue;
+                                $isColorGroup = str_contains(strtolower($gName), 'color') || str_contains(strtolower($gName), 'finish');
+                            ?>
+                                <div class="mb-3 pdp-option-group" data-group-name="<?= h($gName) ?>">
+                                    <div class="small fw-bold mb-2">
+                                        <?= h($gName) ?>:
+                                        <span class="text-gv-blue pdp-group-selected"><?= h($gVals[0]) ?></span>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <?php foreach ($gVals as $vIdx => $val):
+                                            $hex = $isColorGroup ? ($colorHexMap[strtolower(trim((string)$val))] ?? null) : null;
+                                        ?>
+                                            <button type="button"
+                                                    class="pdp-opt-btn <?= $vIdx === 0 ? 'active' : '' ?>"
+                                                    data-value="<?= h($val) ?>">
+                                                <?php if ($hex): ?>
+                                                    <span class="pdp-swatch-dot" style="background:<?= h($hex) ?>;"></span>
+                                                <?php endif; ?>
+                                                <span><?= h($val) ?></span>
+                                            </button>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
 
                     <!-- Quantity + Add to Cart & Buy Now -->
                     <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
@@ -567,9 +644,92 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
                     <span class="text-gv-muted fw-medium">Subtotal</span>
                     <span id="pdpCartSubtotal" class="h5 fw-bold text-gv-blue mb-0">₹0</span>
                 </div>
-                <button id="pdpCheckoutBtn" class="btn btn-gv-primary w-100 py-2" disabled onclick="alert('Checkout flow coming next!');">
+                <button id="pdpCheckoutBtn" class="btn btn-gv-primary w-100 py-2" disabled>
                     Proceed to Checkout <i class="bi bi-arrow-right ms-1"></i>
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Express Buy Now Modal (Real Order Placement with Selected Options) -->
+    <?php
+    $pdpBuyer = null;
+    if (!empty($_SESSION['buyer_id'])) {
+        try {
+            $bSt = $pdo->prepare('SELECT name, email, phone, address_line, city, pincode FROM buyers WHERE id = ? LIMIT 1');
+            $bSt->execute([(int)$_SESSION['buyer_id']]);
+            $pdpBuyer = $bSt->fetch() ?: null;
+        } catch (Throwable $e) {}
+    }
+    ?>
+    <div class="modal fade" id="pdpBuyNowModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0" style="border-radius: 22px;">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-lightning-charge-fill me-1" style="color:#FF7A00;"></i>Express Checkout</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex align-items-center gap-3 p-2 rounded-3 mb-3" style="background:#F4F7FC;border:1px solid var(--gv-border);">
+                        <img src="<?= h($primaryImg) ?>" alt="" class="rounded-3 object-fit-cover" style="width:62px;height:62px;">
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="fw-bold small text-truncate"><?= h($product['name']) ?></div>
+                            <div id="pdpModalOpts" class="text-primary" style="font-size:0.74rem;"></div>
+                            <div id="pdpModalPrice" class="fw-bold text-gv-blue small"></div>
+                        </div>
+                    </div>
+                    <form id="pdpCheckoutForm">
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">Full Name *</label>
+                                <input type="text" name="buyer_name" class="form-control form-control-sm rounded-3" required value="<?= h($pdpBuyer['name'] ?? '') ?>">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">Phone *</label>
+                                <input type="tel" name="buyer_phone" class="form-control form-control-sm rounded-3" required value="<?= h($pdpBuyer['phone'] ?? '') ?>">
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold mb-1">Email</label>
+                            <input type="email" name="buyer_email" class="form-control form-control-sm rounded-3" value="<?= h($pdpBuyer['email'] ?? '') ?>">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold mb-1">Delivery Address *</label>
+                            <textarea name="shipping_address" class="form-control form-control-sm rounded-3" rows="2" required><?= h($pdpBuyer['address_line'] ?? '') ?></textarea>
+                        </div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">City</label>
+                                <input type="text" name="city" class="form-control form-control-sm rounded-3" value="<?= h($pdpBuyer['city'] ?? '') ?>">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">Pincode</label>
+                                <input type="text" name="pincode" class="form-control form-control-sm rounded-3" value="<?= h($pdpBuyer['pincode'] ?? '') ?>">
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold mb-1">Payment Method</label>
+                            <select name="payment_method" class="form-select form-select-sm rounded-3">
+                                <option value="cod">Cash on Delivery (COD)</option>
+                                <option value="upi">UPI / GPay / PhonePe</option>
+                            </select>
+                        </div>
+                        <div id="pdpErrBox" class="alert alert-danger py-2 px-3 small rounded-3 d-none mb-2"></div>
+                        <button type="submit" id="pdpSubmitBtn" class="btn btn-gv-primary w-100 py-2">
+                            Confirm Order <i class="bi bi-check2-circle ms-1"></i>
+                        </button>
+                    </form>
+                    <div id="pdpSuccessBox" class="text-center py-3 d-none">
+                        <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-2" style="width:56px;height:56px;background:#ECFDF5;color:#047857;font-size:1.6rem;">
+                            <i class="bi bi-check-lg"></i>
+                        </div>
+                        <h5 class="fw-bold mb-1">Order Placed!</h5>
+                        <div class="fw-bold font-monospace fs-5 text-primary py-2 px-3 rounded-3 d-inline-block mb-3" style="background:#EBF2FF;" id="pdpOrderCode"></div>
+                        <a href="#" id="pdpTrackLink" class="btn btn-gv-primary w-100 py-2">
+                            <i class="bi bi-truck me-1"></i>Track My Order Now
+                        </a>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -641,6 +801,30 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
             });
         }
 
+        // Interactive Variant / Option Selectors
+        function getSelectedOptionsString() {
+            const parts = [];
+            document.querySelectorAll('.pdp-option-group').forEach((grp) => {
+                const name = grp.dataset.groupName;
+                const activeBtn = grp.querySelector('.pdp-opt-btn.active');
+                if (name && activeBtn) {
+                    parts.push(`${name}: ${activeBtn.dataset.value}`);
+                }
+            });
+            return parts.join(' · ');
+        }
+
+        document.querySelectorAll('.pdp-option-group').forEach((grp) => {
+            const labelEl = grp.querySelector('.pdp-group-selected');
+            grp.querySelectorAll('.pdp-opt-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    grp.querySelectorAll('.pdp-opt-btn').forEach((b) => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    if (labelEl) labelEl.textContent = btn.dataset.value;
+                });
+            });
+        });
+
         function renderPdpCart() {
             const badge = document.getElementById('pdpCartBadge');
             const itemsEl = document.getElementById('pdpCartItems');
@@ -655,6 +839,7 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
                 return;
             }
             const sub = productData.price * cartQty;
+            const optsText = getSelectedOptionsString();
             subEl.textContent = formatINRJS(sub);
             chkBtn.disabled = false;
             itemsEl.innerHTML = `
@@ -662,9 +847,24 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
                     <img src="${productData.image}" class="rounded-3 object-fit-cover" style="width:62px;height:62px;">
                     <div class="flex-grow-1 min-w-0">
                         <div class="fw-semibold text-truncate small">${productData.name}</div>
+                        ${optsText ? `<div class="text-primary" style="font-size:0.72rem;">${optsText}</div>` : ''}
                         <div class="text-gv-blue fw-bold small">${formatINRJS(productData.price)} &times; ${cartQty}</div>
                     </div>
                 </div>`;
+        }
+
+        const pdpBuyModal = new bootstrap.Modal(document.getElementById('pdpBuyNowModal'));
+        let activeOrderQty = 1;
+
+        function openPdpCheckout(orderQty) {
+            activeOrderQty = orderQty;
+            const optsText = getSelectedOptionsString();
+            document.getElementById('pdpModalOpts').textContent = optsText;
+            document.getElementById('pdpModalPrice').textContent = `${formatINRJS(productData.price * orderQty)} (Qty: ${orderQty})`;
+            document.getElementById('pdpCheckoutForm').classList.remove('d-none');
+            document.getElementById('pdpSuccessBox').classList.add('d-none');
+            document.getElementById('pdpErrBox').classList.add('d-none');
+            pdpBuyModal.show();
         }
 
         document.getElementById('pdpAddBtn')?.addEventListener('click', () => {
@@ -673,9 +873,50 @@ $savePct = $hasDiscount ? (int)round(($saveAmt / (float)$product['original_price
             bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('cartDrawer')).show();
         });
 
-        document.getElementById('pdpBuyNowBtn')?.addEventListener('click', () => {
-            const total = productData.price * qty;
-            alert(`Express Buy Now: ${qty} × "${productData.name}" — Total ${formatINRJS(total)}. Ready for checkout!`);
+        document.getElementById('pdpBuyNowBtn')?.addEventListener('click', () => openPdpCheckout(qty));
+        document.getElementById('pdpCheckoutBtn')?.addEventListener('click', () => {
+            bootstrap.Offcanvas.getInstance(document.getElementById('cartDrawer'))?.hide();
+            openPdpCheckout(Math.max(1, cartQty));
+        });
+
+        document.getElementById('pdpCheckoutForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const btn = document.getElementById('pdpSubmitBtn');
+            const errBox = document.getElementById('pdpErrBox');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Placing Order...';
+            errBox.classList.add('d-none');
+
+            try {
+                const resp = await fetch('api/place_order.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        vendor_id: <?= (int)$vendor['id'] ?>,
+                        buyer_name: fd.get('buyer_name') || '',
+                        buyer_email: fd.get('buyer_email') || '',
+                        buyer_phone: fd.get('buyer_phone') || '',
+                        shipping_address: fd.get('shipping_address') || '',
+                        city: fd.get('city') || '',
+                        pincode: fd.get('pincode') || '',
+                        payment_method: fd.get('payment_method') || 'cod',
+                        items: [{ id: productData.id, qty: activeOrderQty, selected_options: getSelectedOptionsString() }]
+                    })
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) throw new Error(data.error || 'Could not place order.');
+                document.getElementById('pdpOrderCode').textContent = data.order_code;
+                document.getElementById('pdpTrackLink').href = data.track_url;
+                e.target.classList.add('d-none');
+                document.getElementById('pdpSuccessBox').classList.remove('d-none');
+            } catch (err) {
+                errBox.textContent = err.message || 'Order failed.';
+                errBox.classList.remove('d-none');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = 'Confirm Order <i class="bi bi-check2-circle ms-1"></i>';
+            }
         });
 
         renderPdpCart();

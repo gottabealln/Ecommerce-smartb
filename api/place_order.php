@@ -70,11 +70,12 @@ foreach ($items as $item) {
         $unit = (float)$prod['price'];
         $totalAmount += ($unit * $qty);
         $resolvedItems[] = [
-            'product_id'   => (int)$prod['id'],
-            'product_name' => $prod['name'],
-            'unit_price'   => $unit,
-            'quantity'     => $qty,
-            'image_path'   => $prod['image_path'] ?? '',
+            'product_id'       => (int)$prod['id'],
+            'product_name'     => $prod['name'],
+            'selected_options' => substr(trim((string)($item['selected_options'] ?? '')), 0, 250),
+            'unit_price'       => $unit,
+            'quantity'         => $qty,
+            'image_path'       => $prod['image_path'] ?? '',
         ];
     }
 }
@@ -105,11 +106,11 @@ try {
     $orderId = (int)$pdo->lastInsertId();
 
     $oiIns = $pdo->prepare('
-        INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity, image_path)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO order_items (order_id, product_id, product_name, selected_options, unit_price, quantity, image_path)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
     ');
     foreach ($resolvedItems as $ri) {
-        $oiIns->execute([$orderId, $ri['product_id'], $ri['product_name'], $ri['unit_price'], $ri['quantity'], $ri['image_path']]);
+        $oiIns->execute([$orderId, $ri['product_id'], $ri['product_name'], $ri['selected_options'], $ri['unit_price'], $ri['quantity'], $ri['image_path']]);
     }
 
     $pdo->commit();
